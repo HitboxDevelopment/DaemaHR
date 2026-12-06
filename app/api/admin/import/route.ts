@@ -1,5 +1,4 @@
-import crypto from 'node:crypto';
-import { db, hash } from '@/lib/db';
+import { db, hash, randomPassword } from '@/lib/db';
 import { apiUser, bad } from '@/lib/auth';
 import { parseCSV, employeeColumns } from '@/lib/hr';
 
@@ -29,7 +28,7 @@ export async function POST(req: Request) {
         if (pw) await tx`UPDATE hr.users SET pass = ${hash(pw)} WHERE id = ${ex.id}`;
         updated++;
       } else {
-        const password = pw || crypto.randomBytes(6).toString('base64url');
+        const password = pw || randomPassword();
         await tx`INSERT INTO hr.users (emp_no, name, department, pass) VALUES (${no}, ${name}, ${dept}, ${hash(password)})`;
         if (!pw) credentials.push({ emp_no: no, name, password });
         created++;

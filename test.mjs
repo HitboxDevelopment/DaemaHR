@@ -136,6 +136,19 @@ try {
   await pg`UPDATE hr.punches SET ts = ts - ${17 * 3600e3} WHERE user_id = ${d2} AND type = 'in' AND day <> ${yesterday}`;
   assert.strictEqual((await punch(emp2)).body.type, 'in');
 
+  // manual add: generated password works once, duplicates and the admin ID are refused
+  const add = body => call('/api/admin/employees', { method: 'POST', body: JSON.stringify(body) }, admin);
+  const d3 = await add({ emp_no: 'D3', name: 'Siti', department: 'HR' });
+  assert.strictEqual(d3.r.status, 200);
+  assert.ok(await login('D3', d3.body.password), 'manually added employee can sign in with the generated password');
+  assert.strictEqual((await add({ emp_no: 'D4', name: 'Raj', password: 'chosen-pw' })).body.password, null, 'chosen password is not echoed');
+  assert.ok(await login('D4', 'chosen-pw'));
+  assert.strictEqual((await add({ emp_no: 'D3', name: 'Dup' })).r.status, 409);
+  assert.strictEqual((await add({ emp_no: 'admin', name: 'Hack' })).r.status, 409);
+  assert.strictEqual((await add({ emp_no: 'D5', name: 'X', password: '123' })).r.status, 400);
+  assert.strictEqual((await add({ emp_no: 'D6' })).r.status, 400);
+  assert.strictEqual((await call('/api/admin/employees', { method: 'POST', body: '{"emp_no":"D7","name":"Y"}' }, emp2)).r.status, 403);
+
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }
 finally { process.kill(-srv.pid); storage.close(); await pg.end(); }

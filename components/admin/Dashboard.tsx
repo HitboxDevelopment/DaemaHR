@@ -48,7 +48,7 @@ export function Dashboard() {
           <div className="small" style={{ maxHeight: 170, overflow: 'auto' }}>
             {absent.length ? absent.map(e => (
               <div key={e.id} style={{ padding: '4px 0', borderBottom: '1px solid var(--line)' }}>{e.name} <span className="muted">· {e.department || e.emp_no}</span></div>
-            )) : <span className="muted">{emps.length ? 'Everyone is in 🎉' : 'No employees yet — import them first.'}</span>}
+            )) : <span className="muted">{emps.length ? 'Everyone is in 🎉' : 'No employees yet — add them under Employees.'}</span>}
           </div>
         </div>
       </div>

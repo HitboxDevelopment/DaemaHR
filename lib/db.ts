@@ -18,6 +18,7 @@ export const verify = (pw: string, stored: string) => {
   const [salt, h] = stored.split(':');
   return crypto.timingSafeEqual(Buffer.from(h, 'hex'), crypto.scryptSync(pw, salt, 32));
 };
+export const randomPassword = () => crypto.randomBytes(6).toString('base64url'); // 8 chars, 48 bits
 export const dayOf = (ts: number) => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD
 export const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('en-GB', { timeZone: TZ });
 
@@ -66,7 +67,7 @@ async function init() {
     await tx`SELECT pg_advisory_xact_lock(424242)`; // several cold-starting instances may race to create the schema
     if (await installed(tx)) return;
     await tx.unsafe(SCHEMA);
-    const pw = process.env.ADMIN_PASSWORD || crypto.randomBytes(6).toString('base64url');
+    const pw = process.env.ADMIN_PASSWORD || randomPassword();
     await tx`INSERT INTO hr.users(emp_no, name, role, pass) VALUES ('admin', 'Administrator', 'admin', ${hash(pw)})`;
     await ensureBucket(); // inside the transaction: if it fails, the schema rolls back and the next request retries both
     console.log(`[daema-hr] Created admin account -> ID: admin  password: ${pw}`);

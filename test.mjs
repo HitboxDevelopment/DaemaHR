@@ -1,0 +1,141 @@
+// Self-check: `npm run build && TEST_DATABASE_URL=postgres://... npm test`.
+// Unit-tests the HR helpers, then boots `next start` against a scratch Postgres (schema `hr` is dropped first!)
+// and a fake Supabase Storage server, and walks the real API as admin, employee and cron.
+import assert from 'node:assert';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import postgres from 'postgres';
+import { summarize, parseCSV, toCSV } from './lib/hr.ts';
+
+assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
+assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
+const s = summarize([
+  { user_id: 1, day: 'd', type: 'in', ts: 0 }, { user_id: 1, day: 'd', type: 'out', ts: 3600e3 },
+  { user_id: 1, day: 'd', type: 'in', ts: 4 * 3600e3 }, { user_id: 1, day: 'd', type: 'out', ts: 5.5 * 3600e3 },
+  { user_id: 2, day: 'd', type: 'in', ts: 0 }]);
+assert.strictEqual(s[0].hours, 2.5);
+assert.strictEqual(s[1].status, 'Not checked out');
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL;
+assert.ok(DATABASE_URL, 'Set TEST_DATABASE_URL to a scratch Postgres');
+const pg = postgres(DATABASE_URL, { onnotice: () => {} });
+await pg`DROP SCHEMA IF EXISTS hr CASCADE`;
+
+// Fake Supabase Storage: just the endpoints lib/storage.ts uses.
+const objects = new Map(), KEY = 'test-service-key';
+const storage = http.createServer(async (req, res) => {
+  const body = await new Promise(ok => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
+  const u = new URL(req.url, 'http://x'), p = u.pathname.replace('/storage/v1', '');
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (req.method === 'GET' && p.startsWith('/object/sign/selfies/')) {
+    const name = p.slice('/object/sign/selfies/'.length);
+    return u.searchParams.get('token') === 'ok' && objects.has(name) ? (res.writeHead(200, { 'Content-Type': 'image/jpeg' }), res.end(objects.get(name))) : send(400, {});
+  }
+  if (req.headers.authorization !== `Bearer ${KEY}`) return send(403, { message: 'bad key' });
+  if (req.method === 'POST' && p === '/bucket') return send(200, { name: 'selfies' });
+  if (req.method === 'POST' && p === '/object/sign/selfies')
+    return send(200, JSON.parse(body).paths.map(n => ({ path: n, signedURL: objects.has(n) ? `/object/sign/selfies/${n}?token=ok` : null })));
+  if (req.method === 'POST' && p.startsWith('/object/selfies/')) { objects.set(p.slice('/object/selfies/'.length), body); return send(200, { Key: p }); }
+  if (req.method === 'DELETE' && p === '/object/selfies') { const { prefixes } = JSON.parse(body); prefixes.forEach(n => objects.delete(n)); return send(200, []); }
+  send(404, {});
+}).listen(54330);
+
+const PORT = 3999, base = `http://localhost:${PORT}`;
+const srv = spawn('npx', ['next', 'start', '-p', PORT], {
+  env: {
+    ...process.env, DATABASE_URL, SUPABASE_URL: 'http://localhost:54330', SUPABASE_SERVICE_ROLE_KEY: KEY, CRON_SECRET: 'cron-test',
+    ADMIN_PASSWORD: 'admin-test-pw', COOKIE_SECURE: '0', NODE_NO_WARNINGS: '1',
+  }, stdio: 'pipe', detached: true,
+});
+await new Promise((ok, fail) => { srv.stdout.on('data', d => /Ready/.test(d) && ok()); srv.on('exit', fail); setTimeout(fail, 30000); });
+
+const call = async (p, opts = {}, sid) => {
+  const r = await fetch(base + p, { redirect: 'manual', ...opts, headers: { 'Content-Type': 'application/json', ...(sid && { Cookie: 'sid=' + sid }), ...opts.headers } });
+  const ct = r.headers.get('content-type') || '';
+  return { r, sid: /sid=([a-f0-9]+)/.exec(r.headers.get('set-cookie') || '')?.[1], body: ct.includes('json') ? await r.json() : await r.text() };
+};
+const login = async (id, pw) => (await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: id, password: pw }) })).sid;
+const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64');
+const punch = (sid, extra = {}) => call('/api/punch', { method: 'POST', body: JSON.stringify({ lat: 3.1, lng: 101.6, acc: 12, photo: jpeg, ...extra }) }, sid);
+
+try {
+  assert.strictEqual(await login('admin', 'wrong'), undefined);
+  const admin = await login('admin', 'admin-test-pw'); assert.ok(admin, 'admin login');
+  assert.strictEqual((await call('/', {}, admin)).r.headers.get('location'), '/admin');
+
+  const imp = await call('/api/admin/import', { method: 'POST', body: 'Emp No,Name,Department\nD1,Ali,Sales\nD2,"Tan, Mei",Service\n,NoId,\nadmin,Hack,', headers: { 'Content-Type': 'text/csv' } }, admin);
+  assert.deepStrictEqual([imp.body.created, imp.body.updated, imp.body.errors.length], [2, 0, 2]);
+  const pw = Object.fromEntries(imp.body.credentials.map(c => [c.emp_no, c.password]));
+  assert.ok(pw.D1 && pw.D2 && pw.D1 !== pw.D2 && pw.D1.length >= 8, 'random initial passwords returned');
+  assert.strictEqual(await login('D1', 'D1'), undefined, 'employee number is not the password');
+
+  const emp = await login('D1', pw.D1); assert.ok(emp, 'employee login with generated password');
+  const emp2 = await login('D2', pw.D2); assert.ok(emp2);
+  // lockout is per IP + ID: hammering D2 must not lock D1 out on the same (office) IP
+  for (let i = 0; i < 10; i++) await login('d2', 'wrong');
+  assert.strictEqual((await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: 'D2', password: pw.D2 }) })).r.status, 429);
+  assert.ok(await login('D1', pw.D1), 'other staff on the same IP can still sign in');
+  assert.strictEqual((await call('/api/admin/stats', {}, emp)).r.status, 403);
+  assert.strictEqual((await call('/admin', {}, emp)).r.status, 307);
+  assert.strictEqual((await call('/app', {}, emp)).r.status, 200);
+  assert.strictEqual((await call('/app')).r.status, 307);
+  assert.strictEqual((await punch(admin)).r.status, 403);
+  assert.strictEqual((await punch(emp, { photo: undefined })).r.status, 400);
+  assert.strictEqual((await punch(emp, { lat: undefined })).r.status, 400);
+  const [p1, p2] = [await punch(emp), await punch(emp)];
+  assert.deepStrictEqual([p1.body.type, p2.body.type], ['in', 'out']);
+
+  const st = (await call('/api/admin/stats', {}, admin)).body;
+  assert.deepStrictEqual([st.total, st.present, st.onDuty, st.recent.length], [2, 1, 0, 2]);
+  const ph = await call('/photos/' + st.recent[0].photo, {}, admin);
+  assert.strictEqual(ph.r.status, 302);
+  assert.strictEqual((await fetch(ph.r.headers.get('location'))).status, 200, 'signed URL serves the photo');
+  assert.strictEqual((await fetch(st.recent[1].photo_url)).status, 200, 'dashboard gets batch-signed URLs');
+  assert.strictEqual((await call('/photos/' + st.recent[0].photo, {}, emp)).r.status, 403);
+  assert.strictEqual((await call('/photos/..%2f..%2fbucket.jpg', {}, admin)).r.status, 404);
+  assert.strictEqual(objects.size, 2);
+
+  assert.match((await call('/api/admin/export?kind=punches', {}, admin)).body, /D1,Ali,Sales,.*Check In,3\.1,101\.6,12,/);
+  assert.match((await call('/api/admin/export?kind=hours', {}, admin)).body, /D1,Ali,Sales,[\d-]+,[\d:]+,[\d:]+,0,2,Complete/);
+
+  const id = (await call('/api/admin/employees', {}, admin)).body.find(e => e.emp_no === 'D1').id;
+  assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
+  await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);
+  assert.strictEqual((await call('/api/me', {}, emp)).r.status, 401, 'deactivated employee is signed out');
+
+  // photo retention + cleanup
+  assert.strictEqual((await call('/api/admin/settings', {}, admin)).body.retentionDays, 90);
+  assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"retentionDays":-1}' }, admin)).r.status, 400);
+  assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"retentionDays":30}' }, emp)).r.status, 401); // emp signed out above
+  await call('/api/admin/settings', { method: 'POST', body: '{"retentionDays":30}' }, admin);
+  await pg`UPDATE hr.punches SET ts = ts - ${31 * 864e5} WHERE type = 'in'`; // age the check-in photo past 30 days
+  assert.strictEqual((await call('/api/cron/cleanup')).r.status, 401);
+  assert.strictEqual((await call('/api/cron/cleanup', { headers: { Authorization: 'Bearer wrong!!!' } })).r.status, 401);
+  const cron = await call('/api/cron/cleanup', { headers: { Authorization: 'Bearer cron-test' } });
+  assert.deepStrictEqual(cron.body, { retentionDays: 30, photosDeleted: 1 });
+  assert.strictEqual(objects.size, 1, 'old photo removed from storage');
+  const [{ n }] = await pg`SELECT COUNT(*)::int n FROM hr.punches`;
+  assert.strictEqual(n, 2, 'attendance rows are kept');
+  assert.match((await call('/api/admin/export?kind=punches&from=2000-01-01&to=2100-01-01', {}, admin)).body, /\(photo expired\)/);
+  assert.deepStrictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"cleanNow":true}' }, admin)).body, { retentionDays: 30, photosDeleted: 0 });
+  // RLS: Supabase's anon role must not see HR tables
+  const [rls] = await pg`SELECT bool_and(relrowsecurity) ok FROM pg_class WHERE relnamespace = 'hr'::regnamespace AND relkind = 'r'`;
+  assert.ok(rls.ok, 'RLS enabled on every hr table');
+
+  // shift across midnight: a check-in 10 h ago dated yesterday is closed by the next tap, filed under yesterday
+  const yesterday = new Date(Date.now() - 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+  const d2 = (await pg`SELECT id FROM hr.users WHERE emp_no = 'D2'`)[0].id;
+  assert.strictEqual((await punch(emp2)).body.type, 'in');
+  await pg`UPDATE hr.punches SET ts = ts - ${10 * 3600e3}, day = ${yesterday} WHERE user_id = ${d2}`;
+  assert.deepStrictEqual((await call('/api/me', {}, emp2)).body.today.map(p => p.type), ['in'], 'employee still sees the open shift');
+  assert.strictEqual((await punch(emp2)).body.type, 'out');
+  assert.deepStrictEqual((await pg`SELECT type, day FROM hr.punches WHERE user_id = ${d2} ORDER BY ts`).map(r => [r.type, r.day]),
+    [['in', yesterday], ['out', yesterday]]);
+  // a check-in forgotten for over 16 h does not swallow the next morning's check-in
+  assert.strictEqual((await punch(emp2)).body.type, 'in');
+  await pg`UPDATE hr.punches SET ts = ts - ${17 * 3600e3} WHERE user_id = ${d2} AND type = 'in' AND day <> ${yesterday}`;
+  assert.strictEqual((await punch(emp2)).body.type, 'in');
+
+  console.log('All checks passed');
+} catch (e) { console.error(e); process.exitCode = 1; }
+finally { process.kill(-srv.pid); storage.close(); await pg.end(); }

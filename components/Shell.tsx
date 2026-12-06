@@ -1,0 +1,27 @@
+'use client';
+import Image from 'next/image';
+import { signOut } from '@/lib/client';
+
+type Tab = { key: string; label: string };
+
+/** DAEMA chrome: white logo header + red nav bar with orange edges, like daema.com.my. */
+export function Shell({ who, sub, tabs, active, onTab, children }: {
+  who: string; sub?: string; tabs: Tab[]; active: string; onTab?: (k: string) => void; children: React.ReactNode;
+}) {
+  return (
+    <>
+      <header className="top"><div className="wrap">
+        <Image src="/logo.png" alt="DAEMA" width={319} height={55} priority style={{ height: 28, width: 'auto' }} />
+        <div className="who"><b>{who}</b>{sub}</div>
+      </div></header>
+      <nav className="bar" aria-label="Main"><div className="wrap">
+        {tabs.map(t => (
+          <button key={t.key} className={t.key === active ? 'on' : ''} aria-current={t.key === active ? 'page' : undefined}
+            onClick={() => onTab?.(t.key)}>{t.label}</button>
+        ))}
+        <button className="right" onClick={signOut}>Sign out</button>
+      </div></nav>
+      {children}
+    </>
+  );
+}

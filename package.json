@@ -1,0 +1,26 @@
+{
+  "name": "daema-hr",
+  "private": true,
+  "description": "DAEMA HR attendance app (daema.hr.hitbox.my)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --no-warnings --experimental-strip-types test.mjs"
+  },
+  "dependencies": {
+    "next": "^16.5.0",
+    "postgres": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2"
+  }
+}

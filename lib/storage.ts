@@ -9,7 +9,10 @@ const SIGNED_URL_TTL = 3600;
 async function call(path: string, init: RequestInit = {}) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!process.env.SUPABASE_URL || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set');
-  return fetch(BASE() + path, { ...init, headers: { Authorization: `Bearer ${key}`, apikey: key, ...init.headers } });
+  // Legacy service_role keys are JWTs and go in both headers. New `sb_secret_…` keys aren't JWTs: Supabase wants them
+  // only in `apikey` and swaps in a service-role token itself.
+  const auth: Record<string, string> = key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {};
+  return fetch(BASE() + path, { ...init, headers: { ...auth, apikey: key, ...init.headers } });
 }
 async function ok(r: Response) {
   if (!r.ok) throw new Error(`Storage error ${r.status}: ${await r.text()}`);

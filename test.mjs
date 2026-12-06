@@ -22,7 +22,7 @@ const pg = postgres(DATABASE_URL, { onnotice: () => {} });
 await pg`DROP SCHEMA IF EXISTS hr CASCADE`;
 
 // Fake Supabase Storage: just the endpoints lib/storage.ts uses.
-const objects = new Map(), KEY = 'test-service-key';
+const objects = new Map(), KEY = 'sb_secret_test';
 const storage = http.createServer(async (req, res) => {
   const body = await new Promise(ok => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
   const u = new URL(req.url, 'http://x'), p = u.pathname.replace('/storage/v1', '');
@@ -31,7 +31,7 @@ const storage = http.createServer(async (req, res) => {
     const name = p.slice('/object/sign/selfies/'.length);
     return u.searchParams.get('token') === 'ok' && objects.has(name) ? (res.writeHead(200, { 'Content-Type': 'image/jpeg' }), res.end(objects.get(name))) : send(400, {});
   }
-  if (req.headers.authorization !== `Bearer ${KEY}`) return send(403, { message: 'bad key' });
+  if (req.headers.apikey !== KEY || req.headers.authorization) return send(403, { message: 'bad key' }); // new-style secret key: apikey only
   if (req.method === 'POST' && p === '/bucket') return send(200, { name: 'selfies' });
   if (req.method === 'POST' && p === '/object/sign/selfies')
     return send(200, JSON.parse(body).paths.map(n => ({ path: n, signedURL: objects.has(n) ? `/object/sign/selfies/${n}?token=ok` : null })));

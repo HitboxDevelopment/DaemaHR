@@ -145,3 +145,6 @@ export function deviceLabel(ua: string | null | undefined) {
     : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'browser';
   return `${os} · ${br}`;
 }
+
+/** Bump when the privacy notice changes materially: every employee is shown it again before their next check-in. */
+export const NOTICE_VERSION = '2026-12-07';

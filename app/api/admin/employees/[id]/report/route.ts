@@ -18,7 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (Date.parse(to) - Date.parse(from) > 366 * 864e5) return bad('Pick a range of one year or less');
 
   const sql = await db();
-  const [employee] = await sql`SELECT id, emp_no, name, department, active FROM hr.users WHERE id = ${id} AND role = 'employee'`;
+  const [employee] = await sql`SELECT id, emp_no, name, department, active, notice_version, notice_at FROM hr.users WHERE id = ${id} AND role = 'employee'`;
   if (!employee) return bad('Not found', 404);
   const punches = await sql<Punch[]>`SELECT p.*, u.emp_no, u.name, u.department FROM hr.punches p JOIN hr.users u ON u.id = p.user_id
                                      WHERE p.user_id = ${id} AND p.day BETWEEN ${from} AND ${to} ORDER BY p.ts`;

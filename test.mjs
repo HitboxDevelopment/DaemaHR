@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import postgres from 'postgres';
-import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM } from './lib/hr.ts';
+import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM, NOTICE_VERSION } from './lib/hr.ts';
 
 assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
 assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
@@ -104,6 +104,16 @@ try {
   assert.strictEqual((await call('/app', {}, emp)).r.status, 200);
   assert.strictEqual((await call('/app')).r.status, 307);
   assert.strictEqual((await punch(admin)).r.status, 403);
+  // privacy notice must be accepted before any selfie or location is stored
+  assert.strictEqual((await punch(emp)).r.status, 403, 'no punch before the privacy notice');
+  assert.strictEqual(objects.size, 0);
+  assert.strictEqual((await call('/api/me', {}, emp)).body.noticeAcked, false);
+  assert.strictEqual((await call('/api/me', { method: 'POST', body: '{"notice":"old"}' }, emp)).r.status, 409);
+  for (const s of [emp, emp2]) assert.strictEqual((await call('/api/me', { method: 'POST', body: JSON.stringify({ notice: NOTICE_VERSION }) }, s)).r.status, 200);
+  assert.strictEqual((await call('/api/me', {}, emp)).body.noticeAcked, true);
+  const privacy = (await call('/privacy')).body;
+  assert.ok(privacy.includes('Selfies: <!-- -->90 days') || privacy.includes('Selfies: 90 days'), 'notice shows the live retention period');
+  assert.ok(privacy.includes('lang="ms"'), 'notice is also in Bahasa Malaysia');
   assert.strictEqual((await punch(emp, { photo: undefined })).r.status, 400);
   assert.strictEqual((await punch(emp, { lat: undefined })).r.status, 400);
   const p1 = await punch(emp);
@@ -135,7 +145,7 @@ try {
   assert.strictEqual((await sites({ sites: [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 }] })).r.status, 200);
   assert.deepStrictEqual((await call('/api/admin/settings', {}, admin)).body.sites, [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 }]);
   const rep = (await call(`/api/admin/employees/${id}/report`, {}, admin)).body;
-  assert.strictEqual(rep.employee.emp_no, 'D1');
+  assert.deepStrictEqual([rep.employee.emp_no, rep.employee.notice_version], ['D1', NOTICE_VERSION]);
   assert.deepStrictEqual([rep.summary.daysPresent, rep.summary.flagged, rep.summary.missingCheckouts, rep.days.length, rep.punches.length], [1, 1, 0, 1, 2]);
   const [pOut, pIn] = rep.punches; // newest first
   assert.deepStrictEqual([pOut.type, pOut.site.inside, pOut.flags.map(f => f.code)], ['out', true, ['short']]);
@@ -148,7 +158,7 @@ try {
   assert.match(mine, /Checked out \d+ min after checking in/);
   assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
   assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
-  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '2');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '3');
 
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);

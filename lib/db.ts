@@ -57,6 +57,8 @@ const SCHEMA = `
   ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS ip text;
   ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS device text;  -- random id kept on the phone: spots one phone used by several people
   ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS gps_age int;   -- seconds between the GPS fix and the punch
+  ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS notice_version text; -- privacy notice the employee acknowledged (PDPA s.7)
+  ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS notice_at bigint;
   CREATE INDEX IF NOT EXISTS punches_device ON hr.punches(device) WHERE device IS NOT NULL;
   -- The app connects as the database owner; RLS with no policies keeps Supabase's public API (anon key) out.
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
@@ -67,7 +69,7 @@ const SCHEMA = `
 `;
 
 // Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = '3';
 type Q = postgres.Sql | postgres.TransactionSql;
 const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
   ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'

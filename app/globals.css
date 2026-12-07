@@ -82,6 +82,7 @@ tr:last-child td{border-bottom:0}
 .login main{flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px}
 .login .card{width:100%;max-width:380px;padding:28px 24px}
 .login .card img{height:34px;display:block;margin:0 auto 18px}
+.doc main{max-width:760px;padding:18px 16px 32px;line-height:1.55} .doc li{margin-bottom:6px} .doc h3{margin-top:4px}
 footer{font-size:.75rem;color:var(--muted);text-align:center;padding:16px}
 
 /* employee */
@@ -139,4 +140,8 @@ a.name{color:inherit;text-decoration:none} a.name:hover b{color:var(--red);text-
 .tick.out{background:var(--green)}
 @keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
 @keyframes fade{from{opacity:0}}
+.success-card.notice{text-align:left;max-width:420px;max-height:calc(100dvh - 40px);overflow-y:auto}
+.success-card.notice h2 span{display:block;font-weight:400}
+.success-card.notice ul{padding-left:0;list-style:none;font-size:.9rem}
+.success-card.notice li{margin:0 0 10px}
 @media(prefers-reduced-motion:reduce){.success,.success-card{animation:none}}

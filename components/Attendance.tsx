@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
 import { api, post, fmtTime } from '@/lib/client';
-import { fmtDist, type SiteMatch } from '@/lib/hr';
+import { fmtDist, NOTICE_VERSION, type SiteMatch } from '@/lib/hr';
 
 type User = { name: string; emp_no: string; department: string };
 type P = { type: 'in' | 'out'; ts: number };
 type Geo = { latitude: number; longitude: number; accuracy: number; at: number };
 const WEAK_GPS_M = 100;
+const ASKED_KEY = 'daema-sensors'; // set once this phone has been through the notice, so the OS prompts aren't sprung on anyone
+const READ_SECONDS = { notice: 10, device: 4 }; // button stays locked so people read before the OS permission prompt
 
 /** Random id kept on this phone, so HR can spot one phone used to check in several people. */
 function deviceId() {
@@ -38,16 +40,15 @@ export function Attendance({ user }: { user: User }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [done, setDone] = useState<{ type: 'in' | 'out'; ts: number; photo: string; site: SiteMatch | null } | null>(null);
+  const [gate, setGate] = useState<'notice' | 'device' | null>(null);
+  const [wait, setWait] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
+  const stopSensors = useRef(() => {});
   const file = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(() => api<{ today: P[] }>('/api/me').then(d => setToday(d.today)), []);
+  const load = useCallback(() => api<{ today: P[]; noticeAcked: boolean }>('/api/me').then(d => { setToday(d.today); return d; }), []);
 
-  useEffect(() => {
-    setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 1000);
-    load().catch(e => setMsg({ text: e.message, ok: false }));
-
+  const startSensors = useCallback(() => {
     // GPS: keep a live fix so the punch is instant
     let watch: number | undefined;
     if (!navigator.geolocation) setGeoErr('Location is not supported on this device');
@@ -63,8 +64,35 @@ export function Attendance({ user }: { user: User }) {
       .catch(() => setCamOk(false));
     if (!navigator.mediaDevices) setCamOk(false);
 
-    return () => { clearInterval(t); if (watch != null) navigator.geolocation.clearWatch(watch); stream?.getTracks().forEach(t => t.stop()); };
-  }, [load]);
+    stopSensors.current = () => { if (watch != null) navigator.geolocation.clearWatch(watch); stream?.getTracks().forEach(t => t.stop()); };
+  }, []);
+
+  useEffect(() => {
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 1000);
+    // Privacy notice first (once per notice version), then explain before the OS asks for camera and location (once per phone).
+    load().then(d => {
+      const g = !d.noticeAcked ? 'notice' : localStorage.getItem(ASKED_KEY) ? null : 'device';
+      setGate(g);
+      if (!g) startSensors();
+    }).catch(e => setMsg({ text: e.message, ok: false }));
+    return () => { clearInterval(t); stopSensors.current(); };
+  }, [load, startSensors]);
+
+  useEffect(() => {
+    if (!gate) return;
+    setWait(READ_SECONDS[gate]);
+    const t = setInterval(() => setWait(w => Math.max(w - 1, 0)), 1000);
+    return () => clearInterval(t);
+  }, [gate]);
+
+  async function allow() {
+    try { if (gate === 'notice') await post('/api/me', { notice: NOTICE_VERSION }); }
+    catch (e) { setMsg({ text: (e as Error).message, ok: false }); return; }
+    localStorage.setItem(ASKED_KEY, '1');
+    setGate(null);
+    startSensors();
+  }
 
   const fromPicker = () => new Promise<string>((ok, fail) => {
     const f = file.current!;
@@ -130,11 +158,11 @@ export function Attendance({ user }: { user: User }) {
               : `Location ready (±${Math.round(geo.accuracy)} m)`)}</span>
           </div>
           {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</div>}
-          <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={!geo || busy} onClick={punch}>
+          <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={!geo || busy || !!gate} onClick={punch}>
             {busy ? 'Saving…' : next === 'in' ? 'Check In' : 'Check Out'}
           </button>
           <p className="muted small" style={{ textAlign: 'center', margin: '8px 0 0' }}>
-            A selfie and your GPS location are recorded with each check-in and check-out.
+            A selfie and your GPS location are recorded with each check-in and check-out. <a href="/privacy" target="_blank">Privacy notice</a>
           </p>
         </div>
 
@@ -147,6 +175,34 @@ export function Attendance({ user }: { user: User }) {
           </ul>
         </div>
       </main>
+      {gate && (
+        <div className="success" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+          <div className="success-card notice">
+            <h2 id="gate-title">Before you check in<span className="muted small" lang="ms">Sebelum anda daftar masuk</span></h2>
+            <p className="small">This portal needs your <b>camera</b> and <b>location</b>.
+              <span className="muted" lang="ms"> Portal ini memerlukan kamera dan lokasi anda.</span></p>
+            <ul>
+              <li><b>📷 Selfie</b> at each check-in and check-out, to confirm it's you.
+                <span className="muted" lang="ms"> Swafoto setiap kali daftar masuk dan keluar.</span></li>
+              <li><b>📍 Location</b> only at those moments, to confirm you're at work. Never tracked in the background.
+                <span className="muted" lang="ms"> Lokasi pada waktu itu sahaja. Tidak dijejak di latar belakang.</span></li>
+              <li><b>📱 Device info</b> (browser, IP address, phone ID), to spot mistakes.
+                <span className="muted" lang="ms"> Maklumat peranti, untuk mengesan kesilapan.</span></li>
+              <li>Only HR can see them. Selfies are deleted automatically after a set time.
+                <span className="muted" lang="ms"> Hanya HR boleh melihatnya. Swafoto dipadam secara automatik.</span></li>
+            </ul>
+            <p className="small">Next, your phone will ask to allow camera and location. Tap <b>Allow</b>.
+              <span className="muted" lang="ms"> Seterusnya, telefon anda akan meminta kebenaran. Tekan Benarkan.</span></p>
+            <p className="small"><a href="/privacy" target="_blank">Read the full privacy notice · Baca notis privasi penuh</a></p>
+            {msg && <div className="msg show err" role="alert">{msg.text}</div>}
+            <button className="btn block punch" disabled={wait > 0} onClick={allow} aria-describedby="gate-title">
+              {wait > 0 ? `Please read (${wait}) · Sila baca` : `${gate === 'notice' ? 'I understand, r' : 'R'}equest permissions · Minta kebenaran`}
+            </button>
+            <p className="muted small" style={{ margin: '8px 0 0' }}>Don&apos;t want to? Talk to HR about another way to record attendance.
+              <span lang="ms"> Tidak mahu? Berbincang dengan HR.</span></p>
+          </div>
+        </div>
+      )}
       {done && (
         <div className="success" role="dialog" aria-modal="true" aria-labelledby="done-title">
           <div className="success-card">

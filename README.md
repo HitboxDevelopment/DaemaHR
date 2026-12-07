@@ -18,6 +18,10 @@ Stack: Next.js 16 (App Router) on **Vercel**, with Postgres and Storage on **Sup
 
 The app creates the schema, the first admin and the bucket on its first request. There are no migrations to run: when an update changes the schema, `SCHEMA_VERSION` in `lib/db.ts` goes up and the next request applies the change once.
 
+## Privacy notice (PDPA)
+
+`/privacy` is the employee privacy notice in English and Bahasa Malaysia, as PDPA s.7 requires. It shows the live photo retention setting. Before the first check-in, each employee sees a short notice pop-up. Its button stays locked for 10 seconds so it gets read, and only then does the phone ask for camera and location access. The server refuses check-ins until the current notice is accepted, and each employee's report shows when they accepted it. After a material change to the notice, bump `NOTICE_VERSION` in `lib/hr.ts` and everyone sees it again. The contact email is `CONTACT_EMAIL` in `app/privacy/page.tsx`.
+
 ## Work sites and data-quality flags
 
 Under **Admin → Settings → Work sites**, add each workplace with its coordinates and a radius. Every check-in is then marked **At <site>** or **Off-site · 2.3 km from <site>**.

@@ -5,11 +5,11 @@ import { TABS } from './AdminApp';
 import { range } from './ExportPanel';
 import { SitePill, FlagList, MapEmbed } from './PunchBits';
 import { api, fmtTime } from '@/lib/client';
-import { deviceLabel, fmtDist } from '@/lib/hr';
+import { deviceLabel, fmtDist, NOTICE_VERSION } from '@/lib/hr';
 import type { Punch, Summary } from './types';
 
 type Report = {
-  employee: { id: number; emp_no: string; name: string; department: string; active: boolean };
+  employee: { id: number; emp_no: string; name: string; department: string; active: boolean; notice_version: string | null; notice_at: number | null };
   from: string; to: string;
   summary: { daysPresent: number; hours: number; avgHours: number; avgFirstIn: string | null; missingCheckouts: number; flagged: number; offsite: number };
   days: Summary[]; punches: Punch[];
@@ -45,6 +45,9 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
         <p className="no-print" style={{ textTransform: 'none', margin: '0 0 6px' }}><a href="/admin?tab=emps">← Employees</a></p>
         <h1>{e?.name ?? 'Employee report'}</h1>
         {e && <p>{e.emp_no}{e.department && ` · ${e.department}`}{!e.active && ' · Inactive'} · {fmtDay(from)} – {fmtDay(to)}</p>}
+        {e && <p>{e.notice_version === NOTICE_VERSION && e.notice_at
+          ? `Privacy notice accepted ${new Date(e.notice_at).toLocaleString('en-MY')}`
+          : 'Has not accepted the current privacy notice yet'}</p>}
       </div></section>
 
       <main className="wrap grid">

@@ -1,5 +1,5 @@
 import { db, currentShift, getSites } from '@/lib/db';
-import { matchSite } from '@/lib/hr';
+import { matchSite, NOTICE_VERSION } from '@/lib/hr';
 import { uploadPhoto, deletePhotos } from '@/lib/storage';
 import { apiUser, bad } from '@/lib/auth';
 
@@ -14,6 +14,10 @@ export async function POST(req: Request) {
   const img = Buffer.from(b64, 'base64');
   if (img[0] !== 0xff || img[1] !== 0xd8) return bad('Invalid photo');
 
+  const sql = await db();
+  const [{ notice_version }] = await sql`SELECT notice_version FROM hr.users WHERE id = ${me.id}`;
+  if (notice_version !== NOTICE_VERSION) return bad('Please read and accept the privacy notice first (reload the page)', 403); // PDPA s.7: notice before collection
+
   const ts = Date.now();
   const { open, day, last } = await currentShift(me.id, ts);
   // Double-tap guard: with one toggle button, a second tap would instantly undo the first (check in → check out).
@@ -22,7 +26,6 @@ export async function POST(req: Request) {
   }
   const type = open ? 'out' : 'in'; // one button toggles check-in / check-out
   const file = `${day}_${me.id}_${ts}.jpg`;
-  const sql = await db();
   await uploadPhoto(file, img);
   try {
     // audit details: all phone-reported, so used only to flag, never trusted for access

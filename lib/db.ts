@@ -113,6 +113,10 @@ async function setSetting(key: string, value: string) {
 export const DEFAULT_RETENTION = Number(process.env.PHOTO_RETENTION_DAYS ?? 90);
 export const getRetentionDays = async () => Number((await getSetting('photo_retention_days')) ?? DEFAULT_RETENTION);
 export const setRetentionDays = (days: number) => setSetting('photo_retention_days', String(days));
+/** Days to keep attendance records (times, hours, locations) before deleting them; 0 = keep forever. Set by HR. */
+export const getAttendanceDays = async () => Number((await getSetting('attendance_retention_days')) ?? 0);
+export const setAttendanceDays = (days: number) => setSetting('attendance_retention_days', String(days));
+export const MIN_ATTENDANCE_DAYS = 365; // floor so a typo can't wipe payroll history; HR picks anything longer
 /** Work sites (geofences) that check-ins are matched against. */
 export const getSites = async (): Promise<Site[]> => JSON.parse((await getSetting('sites')) ?? '[]');
 export const setSites = (sites: Site[]) => setSetting('sites', JSON.stringify(sites));

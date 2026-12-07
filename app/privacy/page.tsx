@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import { connection } from 'next/server';
-import { getRetentionDays } from '@/lib/db';
+import { getRetentionDays, getAttendanceDays } from '@/lib/db';
 import { NOTICE_VERSION } from '@/lib/hr';
 
 export const metadata: Metadata = { title: 'Privacy Notice · Notis Privasi' };
@@ -12,7 +12,7 @@ const CONTACT_EMAIL = 'admin@daema.com.my';
 
 type Section = { h: string; p?: string[]; ul?: string[] };
 
-function english(photos: string, contact: string): Section[] {
+function english(photos: string, records: string, contact: string): Section[] {
   return [
     { h: '1. Who we are', p: [`${COMPANY} ("DAEMA", "we") runs this HR portal and is responsible for your personal data in it under Malaysia's Personal Data Protection Act 2010 (PDPA).`] },
     { h: '2. What we collect', ul: [
@@ -46,7 +46,7 @@ function english(photos: string, contact: string): Section[] {
     { h: '7. Data outside Malaysia', p: ['Your data is stored in Singapore, which has a personal data law similar to the PDPA. Map views send coordinates to the United Kingdom as described above.'] },
     { h: '8. How long we keep it', ul: [
       `Selfies: ${photos}, then deleted automatically.`,
-      'Attendance times and locations: for as long as needed for your employment and the record-keeping periods the law requires.',
+      `Attendance records (times, hours and locations): ${records}. HR sets this period to cover the employment and payroll records the law requires us to keep.`,
       'Sign-in cookies: 30 days. Failed sign-in records: 1 day.',
     ] },
     { h: '9. How we protect it', p: ['Data is encrypted in transit. Selfies are kept in private storage and shown only to HR through links that expire after one hour. Passwords are hashed. Only HR administrators can open the admin area. If a data breach is likely to cause you significant harm, we will tell the Personal Data Protection Commissioner and you, as the law requires.'] },
@@ -60,7 +60,7 @@ function english(photos: string, contact: string): Section[] {
   ];
 }
 
-function malay(photos: string, contact: string): Section[] {
+function malay(photos: string, records: string, contact: string): Section[] {
   return [
     { h: '1. Siapa kami', p: [`${COMPANY} ("DAEMA", "kami") mengendalikan portal HR ini dan bertanggungjawab ke atas data peribadi anda di dalamnya di bawah Akta Perlindungan Data Peribadi 2010 (PDPA).`] },
     { h: '2. Data yang kami kumpul', ul: [
@@ -94,7 +94,7 @@ function malay(photos: string, contact: string): Section[] {
     { h: '7. Data di luar Malaysia', p: ['Data anda disimpan di Singapura, yang mempunyai undang-undang data peribadi yang serupa dengan PDPA. Paparan peta menghantar koordinat ke United Kingdom seperti yang diterangkan di atas.'] },
     { h: '8. Berapa lama kami menyimpannya', ul: [
       `Swafoto: ${photos}, kemudian dipadam secara automatik.`,
-      'Masa dan lokasi kehadiran: selama yang diperlukan untuk pekerjaan anda dan tempoh penyimpanan rekod yang dikehendaki oleh undang-undang.',
+      `Rekod kehadiran (masa, waktu bekerja dan lokasi): ${records}. HR menetapkan tempoh ini untuk merangkumi rekod pekerjaan dan gaji yang dikehendaki oleh undang-undang.`,
       'Kuki log masuk: 30 hari. Rekod log masuk gagal: 1 hari.',
     ] },
     { h: '9. Bagaimana kami melindunginya', p: ['Data disulitkan semasa dihantar. Swafoto disimpan dalam storan peribadi dan hanya ditunjukkan kepada HR melalui pautan yang tamat tempoh selepas satu jam. Kata laluan disimpan dalam bentuk hash. Hanya pentadbir HR boleh membuka bahagian pentadbir. Jika pelanggaran data berkemungkinan menyebabkan kemudaratan yang ketara kepada anda, kami akan memaklumkan Pesuruhjaya Perlindungan Data Peribadi dan anda, seperti yang dikehendaki oleh undang-undang.'] },
@@ -118,9 +118,11 @@ const Sections = ({ items }: { items: Section[] }) => items.map(s => (
 
 export default async function Privacy() {
   await connection(); // the photo retention period is read live from settings
-  const days = await getRetentionDays().catch(() => null);
-  const [en, ms] = days == null ? ['for the period set by HR', 'untuk tempoh yang ditetapkan oleh HR']
-    : days === 0 ? ['until HR deletes them', 'sehingga dipadam oleh HR'] : [`${days} days`, `${days} hari`];
+  const [photoDays, recordDays] = await Promise.all([getRetentionDays(), getAttendanceDays()]).catch(() => [null, null]);
+  const period = (days: number | null, forever: [string, string]) => days == null ? ['for the period set by HR', 'untuk tempoh yang ditetapkan oleh HR']
+    : days === 0 ? forever : [`${days} days`, `${days} hari`];
+  const [en, ms] = period(photoDays, ['until HR deletes them', 'sehingga dipadam oleh HR']);
+  const [enRec, msRec] = period(recordDays, ['kept until HR deletes them', 'disimpan sehingga dipadam oleh HR']);
   const mail = CONTACT_EMAIL && <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
   return (
     <div className="doc">
@@ -135,12 +137,12 @@ export default async function Privacy() {
         <p className="small"><a href="#en">English</a> · <a href="#ms">Bahasa Malaysia</a></p>
         <article id="en" className="card" lang="en">
           <h2>Privacy Notice for the DAEMA HR portal</h2>
-          <Sections items={english(en, CONTACT_EMAIL ? CONTACT_EMAIL : 'your HR department')} />
+          <Sections items={english(en, enRec, CONTACT_EMAIL ? CONTACT_EMAIL : 'your HR department')} />
           {mail && <p>Email: {mail}</p>}
         </article>
         <article id="ms" className="card" lang="ms" style={{ marginTop: 18 }}>
           <h2>Notis Privasi untuk portal HR DAEMA</h2>
-          <Sections items={malay(ms, CONTACT_EMAIL ? CONTACT_EMAIL : 'jabatan HR anda')} />
+          <Sections items={malay(ms, msRec, CONTACT_EMAIL ? CONTACT_EMAIL : 'jabatan HR anda')} />
           {mail && <p>E-mel: {mail}</p>}
           <p className="small muted">Jika terdapat sebarang percanggahan antara versi Bahasa Malaysia dan Bahasa Inggeris, versi Bahasa Inggeris akan diguna pakai.</p>
         </article>

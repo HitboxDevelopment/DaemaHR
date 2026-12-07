@@ -41,9 +41,11 @@ Check-ins that may be inaccurate get a ⚠ flag on the dashboard and in reports 
 
 All of this is reported by the phone, so a determined person can fake it. The selfie is still the strongest check.
 
-## Photo auto-clean
+## Auto-clean (photos and attendance records)
 
-Under **Admin → Settings**, choose how long selfies are kept: 30, 60, 90, 180 or 365 days, a custom number of days, or forever. A Vercel Cron job (`vercel.json`) runs every night at 03:00 Malaysia time. It deletes photos older than the setting and clears expired sessions. Attendance rows (times, hours and GPS) are always kept; exports show `(photo expired)` where a photo has been deleted. **Clean up now** runs the cleanup immediately.
+Under **Admin → Settings**, choose how long selfies are kept: 30, 60, 90, 180 or 365 days, a custom number of days, or forever. A Vercel Cron job (`vercel.json`) runs every night at 03:00 Malaysia time. It deletes photos older than the setting and clears expired sessions; exports show `(photo expired)` where a photo has been deleted.
+
+HR also sets how long **attendance records** (times, hours, locations) are kept: forever (the default) or at least 365 days, so a typo can't wipe payroll history. Records past that are permanently deleted, together with their photos. Both periods appear in the privacy notice. **Clean up now** runs the cleanup immediately.
 
 Each selfie is about 50 KB, so Supabase's free 1 GB holds roughly 20,000 photos. For example, 50 staff checking in and out every working day for 90 days comes to about 9,000 photos.
 

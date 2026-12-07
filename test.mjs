@@ -173,12 +173,21 @@ try {
   assert.strictEqual((await call('/api/cron/cleanup')).r.status, 401);
   assert.strictEqual((await call('/api/cron/cleanup', { headers: { Authorization: 'Bearer wrong!!!' } })).r.status, 401);
   const cron = await call('/api/cron/cleanup', { headers: { Authorization: 'Bearer cron-test' } });
-  assert.deepStrictEqual(cron.body, { retentionDays: 30, photosDeleted: 1 });
+  assert.deepStrictEqual(cron.body, { retentionDays: 30, attendanceDays: 0, photosDeleted: 1, punchesDeleted: 0 });
   assert.strictEqual(objects.size, 1, 'old photo removed from storage');
   const [{ n }] = await pg`SELECT COUNT(*)::int n FROM hr.punches`;
   assert.strictEqual(n, 2, 'attendance rows are kept');
   assert.match((await call('/api/admin/export?kind=punches&from=2000-01-01&to=2100-01-01', {}, admin)).body, /\(photo expired\)/);
-  assert.deepStrictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"cleanNow":true}' }, admin)).body, { retentionDays: 30, photosDeleted: 0 });
+  assert.deepStrictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"cleanNow":true}' }, admin)).body, { retentionDays: 30, attendanceDays: 0, photosDeleted: 0, punchesDeleted: 0 });
+  // attendance retention: HR-set, at least a year, deletes rows past it and shows on the privacy notice
+  assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"attendanceDays":30}' }, admin)).r.status, 400);
+  assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"attendanceDays":400}' }, admin)).r.status, 200);
+  assert.ok((await call('/privacy')).body.includes('400 days'), 'notice shows the attendance retention period');
+  await pg`UPDATE hr.punches SET ts = ts - ${400 * 864e5} WHERE type = 'in'`;
+  assert.deepStrictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"cleanNow":true}' }, admin)).body,
+    { retentionDays: 30, attendanceDays: 400, photosDeleted: 0, punchesDeleted: 1 });
+  assert.deepStrictEqual((await pg`SELECT type FROM hr.punches`).map(r => r.type), ['out'], 'only the record past 400 days is deleted');
+  await call('/api/admin/settings', { method: 'POST', body: '{"attendanceDays":0}' }, admin);
   // RLS: Supabase's anon role must not see HR tables
   const [rls] = await pg`SELECT bool_and(relrowsecurity) ok FROM pg_class WHERE relnamespace = 'hr'::regnamespace AND relkind = 'r'`;
   assert.ok(rls.ok, 'RLS enabled on every hr table');

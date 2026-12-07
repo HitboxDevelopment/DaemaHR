@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, post } from '@/lib/client';
+import { SitesCard } from './SitesCard';
 
 const PRESETS = [30, 60, 90, 180, 365, 0];
 const label = (d: number) => d === 0 ? 'Keep forever' : d % 365 === 0 ? `${d / 365} year${d > 365 ? 's' : ''}` : `${d} days`;
@@ -24,6 +25,7 @@ export function SettingsPanel() {
 
   return (
     <section className="grid two">
+      <SitesCard />
       <div className="card">
         <h3>Selfie photo retention</h3>
         <p className="muted small">Check-in photos older than this are deleted automatically every night (3:00 am). Attendance times, hours and GPS are always kept.</p>

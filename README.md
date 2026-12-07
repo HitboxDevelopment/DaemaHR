@@ -2,9 +2,10 @@
 
 Attendance and HR portal for DAEMA staff, meant to be served at **https://daema.hr.hitbox.my**.
 
-- **Employees** (phone-first): sign in, then check in or check out with a front-camera selfie and GPS location, and see today's log.
+- **Employees** (phone-first): sign in, then check in or check out with a front-camera selfie and GPS location, and see today's log. A full-screen confirmation shows after each tap, and the server refuses a second tap within 60 seconds, so a double tap can't check someone in and straight back out.
 - **Shifts across midnight**: a check-in less than 16 hours old is still open, so a 22:00–06:00 shift is one shift filed under the day it started. After 16 hours, an open check-in counts as forgotten and the next tap starts a new day.
-- **Admins**: dashboard (headcount, present, on duty, hours, 14-day trend, absent list, punch log with selfies and map links), employee list (search, reset password, deactivate), CSV import, CSV export (hours summary or raw punches), and photo retention settings.
+- **Admins**: dashboard (headcount, present, on duty, hours, 14-day trend, absent list, punch log with selfies and map links), employee list (search, reset password, deactivate), CSV import, CSV export (hours summary or raw punches), work sites, and photo retention settings.
+- **Per-employee report** (click any name): days present, hours, average first check-in, daily hours, and every check-in and check-out with its selfie, an embedded map (OpenStreetMap, no API key), GPS accuracy, device and IP. Pick any range up to a year; print it to PDF or download it as CSV.
 
 Stack: Next.js 16 (App Router) on **Vercel**, with Postgres and Storage on **Supabase**.
 
@@ -15,7 +16,26 @@ Stack: Next.js 16 (App Router) on **Vercel**, with Postgres and Storage on **Sup
 | Employees, sessions, check-ins, settings | Supabase Postgres, schema `hr`. RLS is on with no policies, so Supabase's public API (anon key) can't read it. |
 | Selfie photos | Supabase Storage, **private** bucket `selfies`, served through Supabase's CDN. Admins get links that expire after 1 hour. Nobody else can open a photo. |
 
-The app creates the schema, the first admin and the bucket on its first request. There are no migrations to run.
+The app creates the schema, the first admin and the bucket on its first request. There are no migrations to run: when an update changes the schema, `SCHEMA_VERSION` in `lib/db.ts` goes up and the next request applies the change once.
+
+## Work sites and data-quality flags
+
+Under **Admin → Settings → Work sites**, add each workplace with its coordinates and a radius. Every check-in is then marked **At <site>** or **Off-site · 2.3 km from <site>**.
+
+Check-ins that may be inaccurate get a ⚠ flag on the dashboard and in reports and exports. A flag never blocks a check-in. It means "have a look":
+
+| Flag | When |
+|---|---|
+| Checked in from a computer | The browser is not a phone or tablet. Computers locate by Wi-Fi or IP address, which can be kilometres off. |
+| Weak GPS / no accuracy | The phone reports accuracy worse than ±100 m, or none at all. The employee is also warned before checking in. |
+| Possible fake location | The phone reports ±0 m accuracy, which real GPS never gives. |
+| Stale location | The location reading was over 2 minutes old. |
+| Off-site | Outside every work site's radius. |
+| Impossible travel | Moved over 1 km faster than 200 km/h since the employee's previous punch. |
+| Shared phone | The same browser was used by another employee. |
+| Short / long shift | Checked out under 5 minutes after checking in, or a shift over 14 hours. |
+
+All of this is reported by the phone, so a determined person can fake it. The selfie is still the strongest check.
 
 ## Photo auto-clean
 

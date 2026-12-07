@@ -1,7 +1,7 @@
 import { db, dayOf, type Punch } from '@/lib/db';
 import { apiUser } from '@/lib/auth';
 import { summarize } from '@/lib/hr';
-import { signedPhotoUrls } from '@/lib/storage';
+import { annotate, withPhotoUrls } from '@/lib/audit';
 
 export async function GET(req: Request) {
   const me = await apiUser('admin');
@@ -17,12 +17,11 @@ export async function GET(req: Request) {
         GROUP BY day ORDER BY day`,
   ]);
   const summary = summarize(punches);
-  const recent = punches.slice(-50).reverse();
-  const urls = await signedPhotoUrls(recent.flatMap(p => p.photo ?? [])); // one Storage call instead of one per thumbnail
-  let i = 0;
+  const audited = await annotate(punches); // whole day, so impossible-travel and short-shift checks see each pair
   return Response.json({
     day, total, present: summary.length, onDuty: summary.filter(s => s.open != null).length,
     hours: +summary.reduce((a, s) => a + s.hours, 0).toFixed(2),
-    summary, recent: recent.map(p => ({ ...p, photo_url: p.photo ? urls[i++] : null })), trend,
+    flagged: audited.filter(p => p.flags.length).length,
+    summary, recent: await withPhotoUrls(audited.slice(-50).reverse()), trend,
   });
 }

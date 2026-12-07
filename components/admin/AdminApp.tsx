@@ -7,7 +7,7 @@ import { ImportPanel } from './ImportPanel';
 import { ExportPanel } from './ExportPanel';
 import { SettingsPanel } from './SettingsPanel';
 
-const TABS = [
+export const TABS = [
   { key: 'dash', label: 'Dashboard', title: 'Dashboard' },
   { key: 'emps', label: 'Employees', title: 'Employees' },
   { key: 'imp', label: 'Import', title: 'Import Employees' },
@@ -15,8 +15,8 @@ const TABS = [
   { key: 'set', label: 'Settings', title: 'Settings' },
 ];
 
-export function AdminApp() {
-  const [tab, setTab] = useState('dash');
+export function AdminApp({ initialTab }: { initialTab?: string }) {
+  const [tab, setTab] = useState(TABS.some(t => t.key === initialTab) ? initialTab! : 'dash');
   return (
     <Shell who="HR Admin" sub="daema.hr.hitbox.my" tabs={TABS} active={tab} onTab={setTab}>
       <section className="hero"><div className="wrap">

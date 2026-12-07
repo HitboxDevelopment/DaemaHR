@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { isoDay } from '@/lib/client';
 
-function range(r: number | 'm' | 'pm'): [string, string] {
+export function range(r: number | 'm' | 'pm'): [string, string] {
   const d = new Date();
   if (r === 'm') return [isoDay(new Date(d.getFullYear(), d.getMonth(), 1)), isoDay()];
   if (r === 'pm') return [isoDay(new Date(d.getFullYear(), d.getMonth() - 1, 1)), isoDay(new Date(d.getFullYear(), d.getMonth(), 0))];

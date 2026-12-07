@@ -2,10 +2,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
 import { api, post, fmtTime } from '@/lib/client';
+import { fmtDist, type SiteMatch } from '@/lib/hr';
 
 type User = { name: string; emp_no: string; department: string };
 type P = { type: 'in' | 'out'; ts: number };
-type Geo = { latitude: number; longitude: number; accuracy: number };
+type Geo = { latitude: number; longitude: number; accuracy: number; at: number };
+const WEAK_GPS_M = 100;
+
+/** Random id kept on this phone, so HR can spot one phone used to check in several people. */
+function deviceId() {
+  let id = localStorage.getItem('daema-device');
+  if (!id) localStorage.setItem('daema-device', id = crypto.randomUUID());
+  return id;
+}
 
 /** Downscale to ≤640px JPEG and stamp name + time on the photo as evidence. */
 function toJpeg(src: CanvasImageSource, w: number, h: number, name: string) {
@@ -28,6 +37,7 @@ export function Attendance({ user }: { user: User }) {
   const [shot, setShot] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [done, setDone] = useState<{ type: 'in' | 'out'; ts: number; photo: string; site: SiteMatch | null } | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
 
@@ -42,7 +52,7 @@ export function Attendance({ user }: { user: User }) {
     let watch: number | undefined;
     if (!navigator.geolocation) setGeoErr('Location is not supported on this device');
     else watch = navigator.geolocation.watchPosition(
-      p => { setGeo(p.coords); setGeoErr(''); },
+      p => { setGeo({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy, at: p.timestamp }); setGeoErr(''); },
       e => setGeoErr(e.code === 1 ? 'Location blocked — allow location access in your browser settings' : 'Unable to get location, retrying…'),
       { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
 
@@ -72,18 +82,19 @@ export function Attendance({ user }: { user: User }) {
 
   async function punch() {
     if (!geo) return;
+    if (geo.accuracy > WEAK_GPS_M && !confirm(`Your location is only accurate to about ${fmtDist(geo.accuracy)}, so HR may see this check-in in the wrong place.\n\nFor a better fix, use your phone outdoors or near a window. Check in anyway?`)) return;
     setBusy(true); setMsg(null);
     try {
       const v = video.current;
       const photo = camOk && v?.videoWidth ? toJpeg(v, v.videoWidth, v.videoHeight, user.name) : await fromPicker();
       setShot(photo);
-      const r = await post<P>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo });
-      setMsg({ text: r.type === 'in' ? `Checked in at ${fmtTime(r.ts)}. Have a great day!` : `Checked out at ${fmtTime(r.ts)}. See you next time!`, ok: true });
-      navigator.vibrate?.(80);
+      const r = await post<P & { site: SiteMatch | null }>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo, device: deviceId(), gpsAge: Date.now() - geo.at });
+      setDone({ ...r, photo }); // full-screen confirmation covers the button, so a second tap can't undo this one
+      navigator.vibrate?.([60, 40, 60]);
       await load();
     } catch (e) { setMsg({ text: (e as Error).message, ok: false }); }
     setBusy(false);
-    setTimeout(() => setShot(''), 3000);
+    setShot('');
   }
 
   const last = today.at(-1);
@@ -113,8 +124,10 @@ export function Attendance({ user }: { user: User }) {
           <input ref={file} type="file" accept="image/*" capture="user" hidden />
 
           <div className="loc">
-            <span className={`dot ${geoErr ? 'bad' : geo ? 'ok' : ''}`} />
-            <span>{geoErr || (geo ? `Location ready (±${Math.round(geo.accuracy)} m)` : 'Getting your location…')}</span>
+            <span className={`dot ${geoErr ? 'bad' : !geo || geo.accuracy > WEAK_GPS_M ? '' : 'ok'}`} />
+            <span>{geoErr || (!geo ? 'Getting your location…' : geo.accuracy > WEAK_GPS_M
+              ? `Location is approximate (±${fmtDist(geo.accuracy)}). Use your phone or move near a window for GPS.`
+              : `Location ready (±${Math.round(geo.accuracy)} m)`)}</span>
           </div>
           {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</div>}
           <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={!geo || busy} onClick={punch}>
@@ -134,6 +147,23 @@ export function Attendance({ user }: { user: User }) {
           </ul>
         </div>
       </main>
+      {done && (
+        <div className="success" role="dialog" aria-modal="true" aria-labelledby="done-title">
+          <div className="success-card">
+            <div className={`tick ${done.type}`} aria-hidden="true">✓</div>
+            <h2 id="done-title">{done.type === 'in' ? 'Checked in' : 'Checked out'}</h2>
+            <div className="clock">{fmtTime(done.ts)}</div>
+            <p className="muted small">{new Date(done.ts).toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+            <img src={done.photo} alt="Your check-in selfie" />
+            {done.site && (done.site.inside
+              ? <p><span className="pill in">At {done.site.name}</span></p>
+              : <p><span className="pill warn">{fmtDist(done.site.distance)} from {done.site.name}</span><br />
+                  <span className="small muted">You're outside the work area, so HR will see this as off-site.</span></p>)}
+            <p>{done.type === 'in' ? 'Have a great day!' : 'Thanks, see you next time!'}</p>
+            <button className="btn block punch" autoFocus onClick={() => setDone(null)}>Done</button>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }

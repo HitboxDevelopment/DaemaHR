@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import postgres from 'postgres';
 import { ensureBucket } from './storage';
+import type { Site } from './hr';
 
 export const TZ = process.env.APP_TZ || 'Asia/Kuala_Lumpur';
 
@@ -9,7 +10,8 @@ export type Role = 'admin' | 'employee';
 export type User = { id: number; emp_no: string; name: string; department: string; role: Role };
 export type Punch = {
   id: number; user_id: number; type: 'in' | 'out'; ts: number; day: string;
-  lat: number; lng: number; acc: number | null; photo: string | null; emp_no: string; name: string; department: string;
+  lat: number; lng: number; acc: number | null; photo: string | null; ua: string | null; ip: string | null; device: string | null; gps_age: number | null;
+  emp_no: string; name: string; department: string;
 };
 
 export const hash = (pw: string, salt = crypto.randomBytes(16).toString('hex')) =>
@@ -46,9 +48,16 @@ const SCHEMA = `
     type text NOT NULL CHECK (type IN ('in','out')), ts bigint NOT NULL, day text NOT NULL,
     lat double precision, lng double precision, acc double precision, photo text);
   CREATE INDEX IF NOT EXISTS punches_day ON hr.punches(day, user_id);
+  CREATE INDEX IF NOT EXISTS punches_user_ts ON hr.punches(user_id, ts); -- latest punch per employee (currentShift); also covers the FK
   CREATE INDEX IF NOT EXISTS punches_photo_ts ON hr.punches(ts) WHERE photo IS NOT NULL;
   CREATE TABLE IF NOT EXISTS hr.settings(key text PRIMARY KEY, value text NOT NULL);
   CREATE TABLE IF NOT EXISTS hr.login_fails(ip text PRIMARY KEY, n int NOT NULL, t bigint NOT NULL);
+  -- v2: device, network and GPS freshness of each punch, for reports and data-quality flags
+  ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS ua text;
+  ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS ip text;
+  ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS device text;  -- random id kept on the phone: spots one phone used by several people
+  ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS gps_age int;   -- seconds between the GPS fix and the punch
+  CREATE INDEX IF NOT EXISTS punches_device ON hr.punches(device) WHERE device IS NOT NULL;
   -- The app connects as the database owner; RLS with no policies keeps Supabase's public API (anon key) out.
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.sessions ENABLE ROW LEVEL SECURITY;
@@ -57,20 +66,29 @@ const SCHEMA = `
   ALTER TABLE hr.login_fails ENABLE ROW LEVEL SECURITY;
 `;
 
-const installed = async (sql: postgres.Sql | postgres.TransactionSql) => (await sql`SELECT to_regclass('hr.login_fails') IS NOT NULL AS ok`)[0].ok;
+// Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
+const SCHEMA_VERSION = '2';
+type Q = postgres.Sql | postgres.TransactionSql;
+const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
+  ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'
+  : null;
 
 async function init() {
   const sql = client();
-  // Warm database: skip the DDL. ALTER TABLE takes a table lock even when nothing changes, which would stall live traffic on every cold start.
-  if (await installed(sql)) return;
+  // Up-to-date database: one cheap read and no DDL. ALTER TABLE locks a table even when nothing changes, which would stall live traffic on every cold start.
+  if (await schemaVersion(sql) === SCHEMA_VERSION) return;
   await sql.begin(async tx => {
-    await tx`SELECT pg_advisory_xact_lock(424242)`; // several cold-starting instances may race to create the schema
-    if (await installed(tx)) return;
+    await tx`SELECT pg_advisory_xact_lock(424242)`; // several cold-starting instances may race to migrate
+    if (await schemaVersion(tx) === SCHEMA_VERSION) return;
     await tx.unsafe(SCHEMA);
-    const pw = process.env.ADMIN_PASSWORD || randomPassword();
-    await tx`INSERT INTO hr.users(emp_no, name, role, pass) VALUES ('admin', 'Administrator', 'admin', ${hash(pw)})`;
-    await ensureBucket(); // inside the transaction: if it fails, the schema rolls back and the next request retries both
-    console.log(`[daema-hr] Created admin account -> ID: admin  password: ${pw}`);
+    let pw: string | undefined;
+    if (!(await tx`SELECT 1 FROM hr.users WHERE role = 'admin'`).length) {
+      pw = process.env.ADMIN_PASSWORD || randomPassword();
+      await tx`INSERT INTO hr.users(emp_no, name, role, pass) VALUES ('admin', 'Administrator', 'admin', ${hash(pw)})`;
+    }
+    await ensureBucket(); // inside the transaction: if it fails, everything rolls back and the next request retries
+    await tx`INSERT INTO hr.settings VALUES ('schema_version', ${SCHEMA_VERSION}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    if (pw) console.log(`[daema-hr] Created admin account -> ID: admin  password: ${pw}`);
   });
 }
 
@@ -82,17 +100,20 @@ export async function db() {
 }
 
 // --- settings ---
+async function getSetting(key: string) {
+  const sql = await db();
+  return (await sql`SELECT value FROM hr.settings WHERE key = ${key}`)[0]?.value as string | undefined;
+}
+async function setSetting(key: string, value: string) {
+  const sql = await db();
+  await sql`INSERT INTO hr.settings VALUES (${key}, ${value}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}
 export const DEFAULT_RETENTION = Number(process.env.PHOTO_RETENTION_DAYS ?? 90);
-export async function getRetentionDays() {
-  const sql = await db();
-  const [r] = await sql`SELECT value FROM hr.settings WHERE key = 'photo_retention_days'`;
-  return r ? Number(r.value) : DEFAULT_RETENTION;
-}
-export async function setRetentionDays(days: number) {
-  const sql = await db();
-  await sql`INSERT INTO hr.settings VALUES ('photo_retention_days', ${String(days)})
-            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
-}
+export const getRetentionDays = async () => Number((await getSetting('photo_retention_days')) ?? DEFAULT_RETENTION);
+export const setRetentionDays = (days: number) => setSetting('photo_retention_days', String(days));
+/** Work sites (geofences) that check-ins are matched against. */
+export const getSites = async (): Promise<Site[]> => JSON.parse((await getSetting('sites')) ?? '[]');
+export const setSites = (sites: Site[]) => setSetting('sites', JSON.stringify(sites));
 
 // --- shifts ---
 const MAX_SHIFT_MS = 16 * 3600e3;
@@ -103,5 +124,5 @@ export async function currentShift(userId: number, now = Date.now()) {
   const [last] = await sql<{ type: string; ts: number; day: string }[]>`
     SELECT type, ts, day FROM hr.punches WHERE user_id = ${userId} ORDER BY ts DESC LIMIT 1`;
   const open = last?.type === 'in' && now - last.ts < MAX_SHIFT_MS;
-  return { open, day: open ? last.day : dayOf(now) };
+  return { open, day: open ? last.day : dayOf(now), last };
 }

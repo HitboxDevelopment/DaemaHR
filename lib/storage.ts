@@ -36,12 +36,16 @@ export async function uploadPhoto(name: string, jpeg: Buffer) {
 
 /** Signed CDN links for many photos in one request (same order as `names`). */
 export async function signedPhotoUrls(names: string[]): Promise<(string | null)[]> {
-  if (!names.length) return [];
-  const r = await ok(await call(`/object/sign/${BUCKET}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: SIGNED_URL_TTL, paths: names }),
-  }));
-  const out: { signedURL: string | null }[] = await r.json();
-  return out.map(o => o.signedURL ? BASE() + o.signedURL : null);
+  const urls: (string | null)[] = [];
+  for (let i = 0; i < names.length; i += 100) { // keep each request small; reports can cover hundreds of photos
+    const r = await ok(await call(`/object/sign/${BUCKET}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: SIGNED_URL_TTL, paths: names.slice(i, i + 100) }),
+    }));
+    const out: { signedURL: string | null }[] = await r.json();
+    urls.push(...out.map(o => o.signedURL ? BASE() + o.signedURL : null));
+  }
+  return urls;
 }
 
 export async function deletePhotos(names: string[]) {

@@ -58,10 +58,11 @@ export function Employees() {
         <thead><tr><th>ID</th><th>Name</th><th>Department</th><th>Today</th><th>Status</th><th /></tr></thead>
         <tbody>{list.length ? list.map(e => (
           <tr key={e.id} style={{ opacity: e.active ? 1 : 0.55 }}>
-            <td>{e.emp_no}</td><td><b>{e.name}</b></td><td>{e.department}</td>
+            <td>{e.emp_no}</td><td><a className="name" href={`/admin/employee/${e.id}`} title="Open report"><b>{e.name}</b></a></td><td>{e.department}</td>
             <td>{e.last ? <span className={`pill ${e.last}`}>{e.last === 'in' ? 'In' : 'Out'}</span> : <span className="muted">–</span>}</td>
             <td>{e.active ? 'Active' : 'Inactive'}</td>
             <td style={{ whiteSpace: 'nowrap' }}>
+              <a className="btn ghost sm" href={`/admin/employee/${e.id}`}>Report</a>{' '}
               <button className="btn ghost sm" onClick={() => resetPw(e)}>Reset password</button>{' '}
               <button className="btn ghost sm" onClick={() => update(e, { active: !e.active })}>{e.active ? 'Deactivate' : 'Activate'}</button>
             </td>

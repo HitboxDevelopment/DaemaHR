@@ -3,7 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, fmtTime, isoDay } from '@/lib/client';
 import type { Emp, Stats } from './types';
 
-const Name = ({ name, no }: { name: string; no: string }) => <><b>{name}</b><br /><span className="muted small">{no}</span></>;
+import { SitePill, FlagBadge } from './PunchBits';
+
+const report = (id: number, day: string, anchor = '') => `/admin/employee/${id}?from=${day}&to=${day}${anchor}`;
+const Name = ({ id, day, name, no }: { id: number; day: string; name: string; no: string }) =>
+  <a className="name" href={report(id, day)} title="Open report"><b>{name}</b><br /><span className="muted small">{no}</span></a>;
 
 export function Dashboard() {
   const [day, setDay] = useState(isoDay);
@@ -56,25 +60,27 @@ export function Dashboard() {
       <div className="card"><h3>Attendance</h3><div className="table"><table>
         <thead><tr><th>Employee</th><th>Department</th><th>First in</th><th>Last out</th><th>Hours</th><th>Status</th></tr></thead>
         <tbody>{d?.summary.length ? d.summary.map(s => (
-          <tr key={s.emp_no}><td><Name name={s.name} no={s.emp_no} /></td><td>{s.department}</td>
+          <tr key={s.emp_no}><td><Name id={s.user_id} day={s.day} name={s.name} no={s.emp_no} /></td><td>{s.department}</td>
             <td>{s.first_in ? fmtTime(s.first_in) : '–'}</td><td>{s.last_out ? fmtTime(s.last_out) : '–'}</td><td>{s.hours}</td>
             <td><span className={`pill ${s.open != null ? 'in' : ''}`}>{s.open != null ? 'On duty' : 'Done'}</span></td></tr>
         )) : <tr><td colSpan={6} className="muted">No attendance for this date</td></tr>}</tbody>
       </table></div></div>
 
-      <div className="card"><h3>Check-in / check-out log</h3><div className="table"><table>
-        <thead><tr><th>Photo</th><th>Employee</th><th>Type</th><th>Time</th><th>Location</th></tr></thead>
+      <div className="card"><h3>Check-in / check-out log {!!d?.flagged && <span className="pill warn">{d.flagged} flagged</span>}</h3><div className="table"><table>
+        <thead><tr><th>Photo</th><th>Employee</th><th>Type</th><th>Time</th><th>Location</th><th>Checks</th><th /></tr></thead>
         <tbody>{d?.recent.length ? d.recent.map(p => (
           <tr key={p.id}>
             <td>{p.photo_url && <img className="thumb" loading="lazy" src={p.photo_url} alt={`Selfie of ${p.name}`}
               onClick={() => setZoom(p.photo_url!)} />}</td>
-            <td><Name name={p.name} no={p.emp_no} /></td>
+            <td><Name id={p.user_id} day={p.day} name={p.name} no={p.emp_no} /></td>
             <td><span className={`pill ${p.type}`}>{p.type === 'in' ? 'Check in' : 'Check out'}</span></td>
             <td>{fmtTime(p.ts)}</td>
             <td><a href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noopener noreferrer">
               {p.lat.toFixed(4)}, {p.lng.toFixed(4)}</a>{p.acc != null && <span className="muted small"> ±{Math.round(p.acc)}m</span>}</td>
+            <td style={{ whiteSpace: 'nowrap' }}><SitePill site={p.site} /> <FlagBadge flags={p.flags} /></td>
+            <td><a className="btn ghost sm" href={report(p.user_id, p.day, `#p${p.id}`)}>Details</a></td>
           </tr>
-        )) : <tr><td colSpan={5} className="muted">No activity</td></tr>}</tbody>
+        )) : <tr><td colSpan={7} className="muted">No activity</td></tr>}</tbody>
       </table></div></div>
 
       <div className={`lightbox ${zoom ? 'show' : ''}`} onClick={() => setZoom('')}>{zoom && <img src={zoom} alt="Check-in photo" />}</div>

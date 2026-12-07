@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import postgres from 'postgres';
-import { summarize, parseCSV, toCSV } from './lib/hr.ts';
+import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM } from './lib/hr.ts';
 
 assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
 assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
@@ -15,6 +15,26 @@ const s = summarize([
   { user_id: 2, day: 'd', type: 'in', ts: 0 }]);
 assert.strictEqual(s[0].hours, 2.5);
 assert.strictEqual(s[1].status, 'Not checked out');
+
+// sites + data-quality flags
+const HQ = { name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 };
+assert.ok(Math.abs(distanceM(3.1, 101.6, 3.1, 101.601) - 111) < 2, 'haversine ~111 m per 0.001° at the equator');
+assert.deepStrictEqual(matchSite(3.1, 101.6005, [HQ]), { name: 'HQ', distance: 56, inside: true });
+assert.strictEqual(matchSite(3.25, 101.45, [HQ]).inside, false);
+assert.strictEqual(matchSite(3.1, 101.6, []), null);
+assert.strictEqual(typeof cleanSites([{ name: 'X', lat: 99, lng: 0, radius: 100 }]), 'string');
+assert.strictEqual(typeof cleanSites([{ name: 'X', lat: 3, lng: 101, radius: 5 }]), 'string');
+assert.deepStrictEqual(cleanSites([{ name: ' HQ ', lat: '3.1', lng: '101.6', radius: '150.4' }]), [{ ...HQ, radius: 150 }]);
+assert.strictEqual(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'), 'iPhone · Safari');
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile Safari/604.1', PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36';
+const bp = { user_id: 1, day: 'd', lat: 3.1, lng: 101.6, acc: 10, ua: IPHONE, device: 'dev-a', gps_age: 2 };
+const codes = ps => auditPunches(ps, [HQ], { 'dev-a': [{ id: 1, name: 'Ali' }, { id: 2, name: 'Mei' }] }).map(p => p.flags.map(f => f.code).sort());
+assert.deepStrictEqual(codes([{ ...bp, id: 1, type: 'in', ts: 0, user_id: 3, device: 'dev-b' }]), [[]], 'clean punch has no flags');
+assert.deepStrictEqual(codes([
+  { ...bp, id: 1, type: 'in', ts: 0, ua: PC, acc: 4000, lat: 3.25, lng: 101.45 },  // laptop geolocated to Puncak Alam
+  { ...bp, id: 2, type: 'out', ts: 120e3 },                                         // 2 min later, back at HQ
+]), [['desktop', 'gps', 'offsite', 'shared'], ['shared', 'short', 'travel']]);
+assert.deepStrictEqual(codes([{ ...bp, id: 1, type: 'in', ts: 0, acc: 0, gps_age: 600, device: null }]), [['fake', 'stale']]);
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 assert.ok(DATABASE_URL, 'Set TEST_DATABASE_URL to a scratch Postgres');
@@ -56,7 +76,11 @@ const call = async (p, opts = {}, sid) => {
 };
 const login = async (id, pw) => (await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: id, password: pw }) })).sid;
 const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64');
-const punch = (sid, extra = {}) => call('/api/punch', { method: 'POST', body: JSON.stringify({ lat: 3.1, lng: 101.6, acc: 12, photo: jpeg, ...extra }) }, sid);
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile Safari/604.1';
+const punch = (sid, extra = {}, ua = IPHONE_UA) => call('/api/punch', {
+  method: 'POST', headers: { 'User-Agent': ua }, body: JSON.stringify({ lat: 3.1, lng: 101.6, acc: 12, photo: jpeg, device: 'phone-0001', gpsAge: 3000, ...extra }),
+}, sid);
+const wait = () => pg`UPDATE hr.punches SET ts = ts - 61000`; // step past the 60 s double-tap guard without sleeping
 
 try {
   assert.strictEqual(await login('admin', 'wrong'), undefined);
@@ -82,7 +106,12 @@ try {
   assert.strictEqual((await punch(admin)).r.status, 403);
   assert.strictEqual((await punch(emp, { photo: undefined })).r.status, 400);
   assert.strictEqual((await punch(emp, { lat: undefined })).r.status, 400);
-  const [p1, p2] = [await punch(emp), await punch(emp)];
+  const p1 = await punch(emp);
+  const dbl = await punch(emp);
+  assert.strictEqual(dbl.r.status, 409, 'double tap is refused');
+  assert.match(dbl.body.error, /already checked in \d+ seconds ago/);
+  await wait();
+  const p2 = await punch(emp);
   assert.deepStrictEqual([p1.body.type, p2.body.type], ['in', 'out']);
 
   const st = (await call('/api/admin/stats', {}, admin)).body;
@@ -96,9 +125,31 @@ try {
   assert.strictEqual(objects.size, 2);
 
   assert.match((await call('/api/admin/export?kind=punches', {}, admin)).body, /D1,Ali,Sales,.*Check In,3\.1,101\.6,12,/);
-  assert.match((await call('/api/admin/export?kind=hours', {}, admin)).body, /D1,Ali,Sales,[\d-]+,[\d:]+,[\d:]+,0,2,Complete/);
+  assert.match((await call('/api/admin/export?kind=hours', {}, admin)).body, /D1,Ali,Sales,[\d-]+,[\d:]+,[\d:]+,0\.02,2,Complete,1/);
 
-  const id = (await call('/api/admin/employees', {}, admin)).body.find(e => e.emp_no === 'D1').id;
+  const emps = (await call('/api/admin/employees', {}, admin)).body, id = emps.find(e => e.emp_no === 'D1').id;
+
+  // work sites, per-employee report, audit columns
+  const sites = body => call('/api/admin/settings', { method: 'POST', body: JSON.stringify(body) }, admin);
+  assert.strictEqual((await sites({ sites: [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 5 }] })).r.status, 400);
+  assert.strictEqual((await sites({ sites: [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 }] })).r.status, 200);
+  assert.deepStrictEqual((await call('/api/admin/settings', {}, admin)).body.sites, [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 }]);
+  const rep = (await call(`/api/admin/employees/${id}/report`, {}, admin)).body;
+  assert.strictEqual(rep.employee.emp_no, 'D1');
+  assert.deepStrictEqual([rep.summary.daysPresent, rep.summary.flagged, rep.summary.missingCheckouts, rep.days.length, rep.punches.length], [1, 1, 0, 1, 2]);
+  const [pOut, pIn] = rep.punches; // newest first
+  assert.deepStrictEqual([pOut.type, pOut.site.inside, pOut.flags.map(f => f.code)], ['out', true, ['short']]);
+  assert.deepStrictEqual([pIn.device, pIn.gps_age, pIn.flags], ['phone-0001', 3, []]);
+  assert.ok(pIn.photo_url && pIn.ua.includes('iPhone'));
+  assert.strictEqual((await call(`/api/admin/employees/${id}/report`, {}, emp)).r.status, 403);
+  assert.strictEqual((await call('/api/admin/employees/999999/report', {}, admin)).r.status, 404);
+  const mine = (await call(`/api/admin/export?kind=punches&emp=${id}`, {}, admin)).body;
+  assert.match(mine, /D1,Ali,.*,HQ,0 m,/);
+  assert.match(mine, /Checked out \d+ min after checking in/);
+  assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
+  assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '2');
+
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);
   assert.strictEqual((await call('/api/me', {}, emp)).r.status, 401, 'deactivated employee is signed out');
@@ -129,12 +180,15 @@ try {
   await pg`UPDATE hr.punches SET ts = ts - ${10 * 3600e3}, day = ${yesterday} WHERE user_id = ${d2}`;
   assert.deepStrictEqual((await call('/api/me', {}, emp2)).body.today.map(p => p.type), ['in'], 'employee still sees the open shift');
   assert.strictEqual((await punch(emp2)).body.type, 'out');
+  await wait();
   assert.deepStrictEqual((await pg`SELECT type, day FROM hr.punches WHERE user_id = ${d2} ORDER BY ts`).map(r => [r.type, r.day]),
     [['in', yesterday], ['out', yesterday]]);
   // a check-in forgotten for over 16 h does not swallow the next morning's check-in
   assert.strictEqual((await punch(emp2)).body.type, 'in');
   await pg`UPDATE hr.punches SET ts = ts - ${17 * 3600e3} WHERE user_id = ${d2} AND type = 'in' AND day <> ${yesterday}`;
   assert.strictEqual((await punch(emp2)).body.type, 'in');
+  const d2rep = (await call(`/api/admin/employees/${d2}/report?from=${yesterday}`, {}, admin)).body;
+  assert.ok(d2rep.punches.every(p => p.flags.some(f => f.code === 'shared')), 'phone used by D1 and D2 is flagged');
 
   // manual add: generated password works once, duplicates and the admin ID are refused
   const add = body => call('/api/admin/employees', { method: 'POST', body: JSON.stringify(body) }, admin);

@@ -2,6 +2,7 @@ import { db, getRetentionDays, setRetentionDays, getAttendanceDays, setAttendanc
 import { cleanSites } from '@/lib/hr';
 import { apiUser, bad } from '@/lib/auth';
 import { runCleanup } from '@/lib/cleanup';
+import { BUCKET } from '@/lib/storage';
 
 export async function GET() {
   const me = await apiUser('admin');
@@ -14,7 +15,10 @@ export async function GET() {
     getAttendanceDays(),
     getSites(),
   ]);
-  return Response.json({ retentionDays, attendanceDays, minAttendanceDays: MIN_ATTENDANCE_DAYS, sites, oldestPunch, ...stats });
+  // Space used, read from Supabase Storage's own table; null where there is none (local dev with a stand-in storage)
+  const [{ has }] = await sql`SELECT to_regclass('storage.objects') IS NOT NULL has`;
+  const bytes = has ? (await sql`SELECT COALESCE(SUM((metadata->>'size')::bigint), 0)::bigint b FROM storage.objects WHERE bucket_id = ${BUCKET}`)[0].b : null;
+  return Response.json({ retentionDays, attendanceDays, minAttendanceDays: MIN_ATTENDANCE_DAYS, sites, oldestPunch, bytes, ...stats });
 }
 
 /** { retentionDays }, { attendanceDays } and/or { sites } to save settings; { cleanNow: true } to run the cleanup immediately. */

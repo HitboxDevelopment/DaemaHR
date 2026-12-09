@@ -146,6 +146,7 @@ try {
   assert.deepStrictEqual((await call('/api/admin/settings', {}, admin)).body.sites, [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 }]);
   const rep = (await call(`/api/admin/employees/${id}/report`, {}, admin)).body;
   assert.deepStrictEqual([rep.employee.emp_no, rep.employee.notice_version], ['D1', NOTICE_VERSION]);
+  assert.deepStrictEqual(rep.sites, [{ name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 }], 'report carries the geofences for its maps');
   assert.deepStrictEqual([rep.summary.daysPresent, rep.summary.flagged, rep.summary.missingCheckouts, rep.days.length, rep.punches.length], [1, 1, 0, 1, 2]);
   const [pOut, pIn] = rep.punches; // newest first
   assert.deepStrictEqual([pOut.type, pOut.site.inside, pOut.flags.map(f => f.code)], ['out', true, ['short']]);
@@ -166,6 +167,13 @@ try {
 
   // photo retention + cleanup
   assert.strictEqual((await call('/api/admin/settings', {}, admin)).body.retentionDays, 90);
+  // space used comes from Supabase's storage.objects (stand-in table here)
+  await pg`CREATE SCHEMA IF NOT EXISTS storage`;
+  await pg`CREATE TABLE IF NOT EXISTS storage.objects(bucket_id text, metadata jsonb)`;
+  await pg`DELETE FROM storage.objects`;
+  await pg`INSERT INTO storage.objects VALUES ('selfies', '{"size": 41000}'), ('selfies', '{"size": 9000}'), ('other', '{"size": 7}')`;
+  assert.strictEqual((await call('/api/admin/settings', {}, admin)).body.bytes, 50000);
+  await pg`DELETE FROM storage.objects`;
   assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"retentionDays":-1}' }, admin)).r.status, 400);
   assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"retentionDays":30}' }, emp)).r.status, 401); // emp signed out above
   await call('/api/admin/settings', { method: 'POST', body: '{"retentionDays":30}' }, admin);

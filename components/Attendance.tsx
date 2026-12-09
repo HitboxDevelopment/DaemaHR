@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
-import { api, post, fmtTime } from '@/lib/client';
+import { api, post, fmtTime, signOut } from '@/lib/client';
 import { fmtDist, NOTICE_VERSION, type SiteMatch } from '@/lib/hr';
 
 type User = { name: string; emp_no: string; department: string };
@@ -200,6 +200,7 @@ export function Attendance({ user }: { user: User }) {
             </button>
             <p className="muted small" style={{ margin: '8px 0 0' }}>Don&apos;t want to? Talk to HR about another way to record attendance.
               <span lang="ms"> Tidak mahu? Berbincang dengan HR.</span></p>
+            <p className="small" style={{ margin: '6px 0 0' }}><button type="button" className="linkbtn" onClick={signOut}>Sign out · Log keluar</button></p>
           </div>
         </div>
       )}

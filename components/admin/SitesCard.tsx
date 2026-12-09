@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, post } from '@/lib/client';
 import type { Site } from '@/lib/hr';
+import { SiteMap } from './SiteMap';
 
 type Row = { name: string; coords: string; radius: string };
 const toRow = (s: Site): Row => ({ name: s.name, coords: `${s.lat}, ${s.lng}`, radius: String(s.radius) });
@@ -9,15 +10,20 @@ const toSite = (r: Row) => {
   const [lat, lng] = r.coords.split(',').map(v => Number(v.trim()));
   return { name: r.name, lat, lng, radius: Number(r.radius) };
 };
+const drawable = (s: Site) => [s.lat, s.lng, s.radius].every(Number.isFinite) && Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180 && s.radius > 0;
 
 /** Admin editor for work sites (geofences) that check-ins are matched against. */
 export function SitesCard() {
   const [rows, setRows] = useState<Row[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState(0); // site the map click moves
 
   useEffect(() => { api<{ sites: Site[] }>('/api/admin/settings').then(d => setRows(d.sites.map(toRow))); }, []);
   const set = (i: number, k: keyof Row, v: string) => setRows(rs => rs.map((r, j) => j === i ? { ...r, [k]: v } : r));
+  const add = (coords = '') => { setRows(rs => [...rs, { name: '', coords, radius: '150' }]); setSel(rows.length); };
+  const shown = rows.map((r, i) => ({ s: toSite(r), i })).filter(x => drawable(x.s));
+  const pickOnMap = (lat: number, lng: number) => rows[sel] ? set(sel, 'coords', `${lat}, ${lng}`) : add(`${lat}, ${lng}`);
 
   function here(i: number) {
     navigator.geolocation.getCurrentPosition(
@@ -37,9 +43,11 @@ export function SitesCard() {
     <div className="card" style={{ gridColumn: '1 / -1' }}>
       <h3>Work sites</h3>
       <p className="muted small">Check-ins are matched to the nearest site. Anything outside every site's radius is flagged <b>Off-site</b> on the dashboard, in reports and exports.
-        To get coordinates, right-click the spot in Google Maps and click the numbers to copy them.</p>
+        Click the map to move the selected site (red), or paste coordinates from Google Maps.</p>
+      <SiteMap sites={shown.map(x => ({ ...x.s, name: x.s.name || `Site ${x.i + 1}` }))} hot={shown.some(x => x.i === sel) ? shown.findIndex(x => x.i === sel) : undefined}
+        onPick={pickOnMap} label="Map of work sites. Click to place the selected site." />
       {rows.map((r, i) => (
-        <div key={i} className="row field">
+        <div key={i} className={`row field site-row ${i === sel ? 'on' : ''}`} onFocus={() => setSel(i)} onClick={() => setSel(i)}>
           <div><label htmlFor={`s-n${i}`}>Name</label><input id={`s-n${i}`} value={r.name} maxLength={60} placeholder="HQ" onChange={e => set(i, 'name', e.target.value)} /></div>
           <div style={{ flexBasis: 240 }}><label htmlFor={`s-c${i}`}>Coordinates (lat, lng)</label>
             <input id={`s-c${i}`} value={r.coords} placeholder="3.0738, 101.5183" inputMode="decimal" onChange={e => set(i, 'coords', e.target.value)} /></div>
@@ -50,7 +58,7 @@ export function SitesCard() {
         </div>
       ))}
       <div className="row">
-        <button type="button" className="btn ghost" onClick={() => setRows(rs => [...rs, { name: '', coords: '', radius: '150' }])}>+ Add site</button>
+        <button type="button" className="btn ghost" onClick={() => add()}>+ Add site</button>
         <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save sites'}</button>
       </div>
       {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div>}

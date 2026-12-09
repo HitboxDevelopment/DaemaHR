@@ -3,14 +3,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '../Shell';
 import { TABS } from './AdminApp';
 import { range } from './ExportPanel';
-import { SitePill, FlagList, MapEmbed } from './PunchBits';
+import { SitePill, FlagList } from './PunchBits';
+import { SiteMap } from './SiteMap';
 import { api, fmtTime } from '@/lib/client';
-import { deviceLabel, fmtDist, NOTICE_VERSION } from '@/lib/hr';
+import { deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
 import type { Punch, Summary } from './types';
 
 type Report = {
   employee: { id: number; emp_no: string; name: string; department: string; active: boolean; notice_version: string | null; notice_at: number | null };
-  from: string; to: string;
+  from: string; to: string; sites: Site[];
   summary: { daysPresent: number; hours: number; avgHours: number; avgFirstIn: string | null; missingCheckouts: number; flagged: number; offsite: number };
   days: Summary[]; punches: Punch[];
 };
@@ -107,7 +108,7 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
               {p.photo_url
                 ? <img src={p.photo_url} alt={`Selfie at ${fmtTime(p.ts)}`} onClick={() => setZoom(p.photo_url!)} />
                 : <div className="nophoto muted small">Photo deleted after the retention period</div>}
-              <MapEmbed lat={p.lat} lng={p.lng} acc={p.acc} />
+              <SiteMap sites={r!.sites} point={p} label={`Map of the ${p.type === 'in' ? 'check-in' : 'check-out'} at ${fmtTime(p.ts)} with work sites`} />
             </div>
             <dl className="facts">
               <dt>Location</dt><dd><a href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noopener noreferrer">{p.lat.toFixed(6)}, {p.lng.toFixed(6)}</a></dd>

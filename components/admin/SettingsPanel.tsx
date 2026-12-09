@@ -6,7 +6,7 @@ import { SitesCard } from './SitesCard';
 const PRESETS = [30, 60, 90, 180, 365, 0];
 const label = (d: number) => d === 0 ? 'Keep forever' : d % 365 === 0 ? `${d / 365} year${d > 365 ? 's' : ''}` : `${d} days`;
 
-type S = { retentionDays: number; attendanceDays: number; minAttendanceDays: number; photos: number; oldest: number | null; oldestPunch: number | null };
+type S = { bytes: number | null; retentionDays: number; attendanceDays: number; minAttendanceDays: number; photos: number; oldest: number | null; oldestPunch: number | null };
 type Msg = { ok: boolean; text: string; at: string } | null;
 type Act = (body: object, done: (r: any) => string) => Promise<void>;
 const Note = ({ msg, at }: { msg: Msg; at: string }) => msg?.at === at ? <div className={`msg show ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div> : null;
@@ -78,7 +78,7 @@ export function SettingsPanel() {
   const [busy, setBusy] = useState(false);
 
   const load = () => api<S>('/api/admin/settings').then(setS);
-  useEffect(() => { load().catch(e => setMsg({ ok: false, text: e.message, at: 'cleanNow' })); }, []);
+  useEffect(() => { load().catch(e => setMsg({ ok: false, text: e.message, at: 'load' })); }, []);
 
   const act: Act = async (body, done) => {
     setBusy(true); setMsg(null);
@@ -87,10 +87,12 @@ export function SettingsPanel() {
     catch (e) { setMsg({ ok: false, text: (e as Error).message, at }); }
     setBusy(false);
   };
+  const mb = (b: number) => b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`;
   const date = (ts: number | null | undefined) => ts ? new Date(ts).toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 
   return (
     <section className="grid two">
+      {msg?.at === 'load' && <div className="msg show err" style={{ gridColumn: '1 / -1' }}>Could not load settings: {msg.text}</div>}
       <SitesCard />
       <PasswordCard />
       <Retention id="ret" title="Selfie photo retention" field="retentionDays" label="Delete photos after" presets={PRESETS} min={1}
@@ -113,7 +115,12 @@ export function SettingsPanel() {
         <Note msg={msg} at="cleanNow" />
       </div>
       <div className="card"><h3>Photo storage</h3>
-        <div className="grid stats" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        {s?.bytes != null && <>
+          <div className="clock" style={{ fontSize: '1.8rem' }}>{mb(s.bytes)} <span className="muted small">of 1 GB free plan</span></div>
+          <div className="meter" role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={1024 ** 3} aria-valuenow={s.bytes}>
+            <span style={{ width: `${Math.min(100, (s.bytes / 1024 ** 3) * 100)}%` }} /></div>
+        </>}
+        <div className="grid stats" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 12 }}>
           <div><div className="clock" style={{ fontSize: '1.8rem' }}>{s?.photos ?? '–'}</div><div className="muted small">Photos stored</div></div>
           <div><div className="clock" style={{ fontSize: '1.8rem' }}>{date(s?.oldest)}</div>
             <div className="muted small">Oldest photo</div></div>

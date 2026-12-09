@@ -6,7 +6,7 @@ import { range } from './ExportPanel';
 import { SitePill, FlagList } from './PunchBits';
 import { SiteMap } from './SiteMap';
 import { api, fmtTime } from '@/lib/client';
-import { deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
+import { checkinId, deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
 import type { Punch, Summary } from './types';
 
 type Report = {
@@ -101,6 +101,7 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
             <header>
               <span className={`pill ${p.type}`}>{p.type === 'in' ? 'Check in' : 'Check out'}</span>
               <b>{fmtTime(p.ts)}</b><span className="muted">{fmtDay(p.day)}</span>
+              <span className="muted small mono">{checkinId(p.id)}</span>
               <SitePill site={p.site} />
             </header>
             <FlagList flags={p.flags} />

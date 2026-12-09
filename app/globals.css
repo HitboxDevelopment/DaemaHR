@@ -9,7 +9,7 @@ body{font-family:var(--font-open-sans),"Open Sans",system-ui,-apple-system,"Sego
 a{color:var(--red)}
 h1,h2,h3{font-weight:400;margin:0 0 .5em;color:var(--ink)}
 h1{font-size:1.75rem} h2{font-size:1.25rem} h3{font-size:1rem;font-weight:600}
-.muted{color:var(--muted)} .small{font-size:.85rem}
+.muted{color:var(--muted)} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em} .small{font-size:.85rem}
 .wrap{max-width:1140px;margin:0 auto;padding:0 16px}
 
 /* header & red nav bar, mirroring daema.com.my */
@@ -122,6 +122,12 @@ main{padding-bottom:calc(48px + env(safe-area-inset-bottom))}
 .leaflet-box{isolation:isolate;z-index:0} /* keep Leaflet's z-indexes under the app's pop-ups */
 .leaflet-box .leaflet-tooltip{font:inherit;font-size:.8rem}
 .meter{height:8px;border-radius:99px;background:#eef0ef;overflow:hidden;margin-top:6px} .meter span{display:block;height:100%;background:var(--green)}
+fieldset.days{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:6px 14px} fieldset.days legend{font-size:.85rem;font-weight:600;margin-bottom:6px;padding:0} fieldset.days label{display:flex;gap:6px;align-items:center;font-size:.9rem} fieldset.days input{width:18px;min-height:18px}
+.search{position:relative;margin-top:12px;max-width:520px}
+.search input{width:100%;background:#fff}
+.search-hits{position:absolute;z-index:15;left:0;right:0;top:calc(100% + 4px);list-style:none;margin:0;padding:4px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.15);max-height:60vh;overflow-y:auto}
+.search-hits a{display:block;padding:8px 10px;border-radius:6px;color:inherit;text-decoration:none} .search-hits li.on a{background:var(--bg)}
+.search-hits .pill{font-size:.65rem}
 .site-row{border-left:3px solid transparent;padding-left:8px;margin-top:10px} .site-row.on{border-left-color:var(--red)}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:12px 0 0;font-size:.88rem}
 .facts dt{color:var(--muted)} .facts dd{margin:0;overflow-wrap:anywhere}
@@ -129,7 +135,18 @@ main{padding-bottom:calc(48px + env(safe-area-inset-bottom))}
 .flags li+li{margin-top:4px}
 a.name{color:inherit;text-decoration:none} a.name:hover b{color:var(--red);text-decoration:underline}
 
+/* Attendance Transactions: DAEMA's monthly sheet, one employee per printed page */
+.tx-sheet{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.tx-title{margin:0 0 8px;font-size:1.15rem;font-weight:700;background:#555;color:#fff;padding:6px 10px;border-radius:4px}
+.tx-head{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0 0 10px;font-size:.85rem} .tx-head dt{color:var(--muted)} .tx-head dd{margin:0;font-weight:600}
+table.tx{font-size:.8rem;border-collapse:collapse} table.tx th,table.tx td{border:1px solid #c9ccca;padding:4px 6px;white-space:nowrap}
+table.tx th{background:#eef0ef;color:var(--ink)} table.tx tfoot td{background:#f6f7f6}
+table.tx tr.absent td{color:#b3261e} table.tx td.late{color:var(--warn);font-weight:600}
 @media print{
+  @page{size:A4 landscape;margin:10mm}
+  body:has(.tx-sheet) .top{display:none} body:has(.tx-sheet) main.wrap{padding:0;max-width:none}
+  .tx-sheet{border:0;padding:0;break-after:page} .tx-sheet:last-child{break-after:auto}
+  .tx-title{print-color-adjust:exact;-webkit-print-color-adjust:exact} table.tx{font-size:9pt} .table{overflow:visible}
   .bar,.no-print,.lightbox,.map{display:none!important}
   body{background:#fff} .card{box-shadow:none;break-inside:avoid}
   .punch-media{grid-template-columns:200px 1fr}

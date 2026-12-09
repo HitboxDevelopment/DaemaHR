@@ -6,7 +6,7 @@ import { NOTICE_VERSION } from '@/lib/hr';
 
 export const metadata: Metadata = { title: 'Privacy Notice · Notis Privasi' };
 
-const COMPANY = 'Daewoo Electronics Sales & Services (M) Sdn Bhd';
+import { COMPANY } from '@/lib/hr';
 // Contact for privacy questions and requests (PDPA s.7). Empty = "your HR department".
 const CONTACT_EMAIL = 'admin@daema.com.my';
 

@@ -5,7 +5,8 @@ import assert from 'node:assert';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import postgres from 'postgres';
-import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM, NOTICE_VERSION } from './lib/hr.ts';
+import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM, NOTICE_VERSION,
+  attendanceTransactions, cleanWorkRules, checkinId, parseCheckinId, DEFAULT_RULES } from './lib/hr.ts';
 
 assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
 assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
@@ -35,6 +36,31 @@ assert.deepStrictEqual(codes([
   { ...bp, id: 2, type: 'out', ts: 120e3 },                                         // 2 min later, back at HQ
 ]), [['desktop', 'gps', 'offsite', 'shared'], ['shared', 'short', 'travel']]);
 assert.deepStrictEqual(codes([{ ...bp, id: 1, type: 'in', ts: 0, acc: 0, gps_age: 600, device: null }]), [['fake', 'stale']]);
+
+// check-in IDs and the monthly Attendance Transactions sheet
+assert.strictEqual(checkinId(123), 'CHK-000123');
+assert.deepStrictEqual(['CHK-000123', 'chk123', ' 123 ', 'CHK-x', '2026-11-03'].map(parseCheckinId), [123, 123, 123, null, null]);
+assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, start: '25:00' }), 'string');
+assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, workDays: [] }), 'string');
+assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, holidays: [{ date: '2026-02-30x', name: 'x' }] }), 'string');
+assert.deepStrictEqual(cleanWorkRules({ start: '08:30', breakMin: '60', workDays: [5, 1, '2', 1, 9], holidays: [{ date: '2026-11-04', name: '' }] }),
+  { start: '08:30', breakMin: 60, workDays: [1, 2, 5], holidays: [{ date: '2026-11-04', name: 'Public holiday' }] });
+{
+  const at = (d, hm) => Date.parse(`${d}T${hm}:00Z`);
+  const P = (day, type, hm) => ({ user_id: 1, day, type, ts: at(day, hm) });
+  const rules = { start: '08:30', breakMin: 60, workDays: [1, 2, 3, 4, 5], holidays: [{ date: '2026-11-04', name: 'Deepavali' }] };
+  const run = created => attendanceTransactions([{ id: 1, emp_no: 'D1', name: 'Ali', department: '', created }], [
+    P('2026-11-02', 'in', '08:40'), P('2026-11-02', 'out', '17:40'),  // Mon: 10 min late, 9 h minus 1 h break
+    P('2026-11-05', 'in', '08:00'),                                    // Thu: still checked in
+    P('2026-11-07', 'in', '09:00'), P('2026-11-07', 'out', '10:00'),  // Sat: rest day, never late
+  ], '2026-11-02', '2026-11-08', '2026-11-07', rules, 'UTC')[0];
+  const g = run(null);
+  assert.deepStrictEqual(g.rows.map(r => [r.date.slice(8), r.status, r.actualMin, r.lateHours, r.remark]), [
+    ['07', 'Present', 0, 0, 'Rest day'], ['06', 'Absent', null, 0, ''], ['05', 'IN', null, 0, ''],
+    ['03', 'Absent', null, 0, ''], ['02', 'Present', 480, 0.17, '']], 'newest first; holiday and future days skipped');
+  assert.deepStrictEqual(g.total, { present: 3, absent: 2, actualMin: 480, lateHours: 0.17 });
+  assert.deepStrictEqual(run(at('2026-11-05', '00:00')).rows.filter(r => r.status === 'Absent').map(r => r.date), ['2026-11-06'], 'not absent before joining');
+}
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 assert.ok(DATABASE_URL, 'Set TEST_DATABASE_URL to a scratch Postgres');
@@ -123,6 +149,38 @@ try {
   await wait();
   const p2 = await punch(emp);
   assert.deepStrictEqual([p1.body.type, p2.body.type], ['in', 'out']);
+  assert.match(p2.body.checkinId, /^CHK-\d{6}$/);
+  assert.deepStrictEqual((await call('/api/me', {}, emp)).body.today.map(p => checkinId(p.id)), [p1.body.checkinId, p2.body.checkinId]);
+
+  // search: check-in ID, employee, date, month, IP; admin only
+  const find = async q => (await call('/api/admin/search?q=' + encodeURIComponent(q), {}, admin)).body;
+  assert.strictEqual((await call('/api/admin/search?q=Ali', {}, emp)).r.status, 403);
+  const byId = await find(p2.body.checkinId.replace('CHK-0', 'chk'));
+  assert.ok(byId.length === 1 && byId[0].title.startsWith(p2.body.checkinId) && byId[0].href.endsWith('#p' + p2.body.id), 'finds the check-in by its ID');
+  assert.deepStrictEqual((await find('ali')).map(h => h.kind), ['employee']);
+  assert.deepStrictEqual((await find('servi')).map(h => h.title), ['Tan, Mei'], 'searches departments');
+  assert.strictEqual((await find(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }))).filter(h => h.kind === 'checkin').length, 2);
+  assert.strictEqual((await find('2026-11'))[0].href, '/admin/transactions?month=2026-11');
+  assert.deepStrictEqual(await find('%'), [], 'LIKE wildcards are literal');
+
+  // working hours + monthly transactions sheet
+  const setRules = r => call('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workRules: r }) }, admin);
+  assert.strictEqual((await setRules({ start: 'nine' })).r.status, 400);
+  assert.strictEqual((await setRules({ start: '00:00', breakMin: 0, workDays: [0, 1, 2, 3, 4, 5, 6], holidays: [] })).r.status, 200);
+  assert.strictEqual((await call('/api/admin/settings', {}, admin)).body.workRules.start, '00:00');
+  const tx = (await call('/api/admin/transactions', {}, admin)).body;
+  assert.deepStrictEqual(tx.groups.map(g => g.employee.emp_no).sort(), ['D1', 'D2']);
+  const d1 = tx.groups.find(g => g.employee.emp_no === 'D1');
+  assert.deepStrictEqual([d1.rows[0].status, d1.rows[0].actualMin, d1.rows.length], ['Present', 1, 1], 'today only: present, not absent before joining');
+  assert.ok(d1.rows[0].lateHours > 0, 'late against a 00:00 start');
+  assert.deepStrictEqual(tx.departments, ['Sales', 'Service']);
+  assert.strictEqual((await call('/api/admin/transactions?month=2026-13', {}, admin)).r.status, 400);
+  assert.strictEqual((await call('/api/admin/transactions?dept=Service', {}, admin)).body.groups.length, 1);
+  const txCsv = parseCSV((await call('/api/admin/export?kind=tx', {}, admin)).body);
+  assert.deepStrictEqual(txCsv[0].slice(0, 5), ['Date', 'ID', 'Name', 'Department', 'Status']);
+  assert.ok(txCsv.some(r => r[0] === 'Grand Total' && r[1] === 'D1'));
+  assert.strictEqual((await call('/admin/transactions', {}, admin)).r.status, 200);
+  assert.strictEqual((await call('/admin/transactions', {}, emp)).r.status, 307);
 
   const st = (await call('/api/admin/stats', {}, admin)).body;
   assert.deepStrictEqual([st.total, st.present, st.onDuty, st.recent.length], [2, 1, 0, 2]);
@@ -159,7 +217,7 @@ try {
   assert.match(mine, /Checked out \d+ min after checking in/);
   assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
   assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
-  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '3');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '4');
 
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);

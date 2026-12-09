@@ -2,11 +2,13 @@
 import { useEffect, useState } from 'react';
 import { api, post } from '@/lib/client';
 import { SitesCard } from './SitesCard';
+import { WorkRulesCard } from './WorkRulesCard';
+import type { WorkRules } from '@/lib/hr';
 
 const PRESETS = [30, 60, 90, 180, 365, 0];
 const label = (d: number) => d === 0 ? 'Keep forever' : d % 365 === 0 ? `${d / 365} year${d > 365 ? 's' : ''}` : `${d} days`;
 
-type S = { bytes: number | null; retentionDays: number; attendanceDays: number; minAttendanceDays: number; photos: number; oldest: number | null; oldestPunch: number | null };
+type S = { workRules: WorkRules; bytes: number | null; retentionDays: number; attendanceDays: number; minAttendanceDays: number; photos: number; oldest: number | null; oldestPunch: number | null };
 type Msg = { ok: boolean; text: string; at: string } | null;
 type Act = (body: object, done: (r: any) => string) => Promise<void>;
 const Note = ({ msg, at }: { msg: Msg; at: string }) => msg?.at === at ? <div className={`msg show ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div> : null;
@@ -94,6 +96,7 @@ export function SettingsPanel() {
     <section className="grid two">
       {msg?.at === 'load' && <div className="msg show err" style={{ gridColumn: '1 / -1' }}>Could not load settings: {msg.text}</div>}
       <SitesCard />
+      <WorkRulesCard rules={s?.workRules} busy={busy} save={r => act({ workRules: r }, () => 'Saved.')} note={<Note msg={msg} at="workRules" />} />
       <PasswordCard />
       <Retention id="ret" title="Selfie photo retention" field="retentionDays" label="Delete photos after" presets={PRESETS} min={1}
         current={s?.retentionDays} act={act} busy={busy} msg={msg}

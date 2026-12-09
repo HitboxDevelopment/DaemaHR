@@ -148,3 +148,96 @@ export function deviceLabel(ua: string | null | undefined) {
 
 /** Bump when the privacy notice changes materially: every employee is shown it again before their next check-in. */
 export const NOTICE_VERSION = '2026-12-07';
+
+/** Human-friendly check-in ID shown to staff and HR, e.g. CHK-000123; `parseCheckinId` accepts "CHK-123", "chk123" or "123". */
+export const checkinId = (id: number) => `CHK-${String(id).padStart(6, '0')}`;
+export const parseCheckinId = (q: string) => { const m = /^(?:chk-?)?0*(\d{1,15})$/i.exec(q.trim()); return m ? Number(m[1]) : null; };
+
+// --- working hours and the "Attendance Transactions" report ---
+
+export type Holiday = { date: string; name: string };
+/** start: "HH:MM" work start (for Late); breakMin: unpaid break deducted from Actual; workDays: 0=Sun … 6=Sat. */
+export type WorkRules = { start: string; breakMin: number; workDays: number[]; holidays: Holiday[] };
+export const DEFAULT_RULES: WorkRules = { start: '08:30', breakMin: 0, workDays: [1, 2, 3, 4, 5], holidays: [] };
+const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
+
+/** Validate admin-entered working-hours rules; returns an error message or the cleaned rules. */
+export function cleanWorkRules(x: any): WorkRules | string {
+  const start = String(x?.start ?? '');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return 'Work start must be a time like 08:30';
+  const breakMin = Number(x?.breakMin);
+  if (!Number.isInteger(breakMin) || breakMin < 0 || breakMin > 240) return 'Break must be 0–240 minutes';
+  const workDays = [...new Set<number>((Array.isArray(x?.workDays) ? x.workDays : []).map(Number))].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+  if (!workDays.length) return 'Pick at least one working day';
+  if (!Array.isArray(x?.holidays) || x.holidays.length > 100) return 'Up to 100 holidays';
+  const holidays: Holiday[] = [];
+  for (const h of x.holidays) {
+    if (!isDate(h?.date)) return 'Each holiday needs a valid date';
+    holidays.push({ date: h.date, name: String(h?.name ?? '').trim().slice(0, 60) || 'Public holiday' });
+  }
+  holidays.sort((a, b) => a.date.localeCompare(b.date));
+  return { start, breakMin, workDays, holidays };
+}
+
+export type TxEmployee = { id: number; emp_no: string; name: string; department: string; created: number | null };
+export type TxRow = {
+  date: string; status: 'Present' | 'IN' | 'Absent'; first_in: number | null; last_out: number | null;
+  durationMin: number | null; breakMin: number | null; actualMin: number | null; lateHours: number; remark: string;
+};
+export type TxGroup = { employee: TxEmployee; rows: TxRow[]; total: { present: number; absent: number; actualMin: number; lateHours: number } };
+
+/** "HH:MM" from minutes, e.g. 589 → "09:49". */
+export const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const minutesOfDay = (ts: number, tz: string) => {
+  const [h, m] = new Date(ts).toLocaleTimeString('en-GB', { timeZone: tz, hour12: false }).split(':').map(Number);
+  return (h % 24) * 60 + m;
+};
+const dayOfDate = (ts: number, tz: string) => new Date(ts).toLocaleDateString('en-CA', { timeZone: tz });
+
+/**
+ * One row per employee per day, newest first, like DAEMA's paper "Attendance Transactions" report: days with
+ * punches are Present (or IN while no check-out yet); working days without any are Absent, except holidays,
+ * `today` and later days, and days before the employee was added. `punches` must be sorted by ts.
+ */
+export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[], from: string, to: string,
+  today: string, rules: WorkRules, tz: string): TxGroup[] {
+  const holiday = new Map(rules.holidays.map(h => [h.date, h.name]));
+  const days: string[] = [];
+  for (let t = Date.parse(from + 'T00:00Z'); t <= Date.parse(to + 'T00:00Z'); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
+  const sums = new Map(summarize(punches).map(s => [s.user_id + '|' + s.day, s]));
+  const [sh, sm] = rules.start.split(':').map(Number);
+
+  return emps.map(employee => {
+    const since = employee.created ? dayOfDate(employee.created, tz) : from;
+    const rows: TxRow[] = [];
+    for (const date of days) {
+      const s = sums.get(employee.id + '|' + date);
+      const workDay = rules.workDays.includes(new Date(date + 'T00:00Z').getUTCDay()) && !holiday.has(date);
+      if (!s) {
+        if (workDay && date < today && date >= since) { // today is not over yet: no Absent until tomorrow
+          rows.push({ date, status: 'Absent', first_in: null, last_out: null, durationMin: null, breakMin: null, actualMin: null, lateHours: 0, remark: '' });
+        }
+        continue;
+      }
+      const done = s.open == null && s.first_in != null && s.last_out != null;
+      const durationMin = done ? Math.floor((s.last_out! - s.first_in!) / 60000) : null;
+      const brk = done && rules.breakMin ? Math.min(rules.breakMin, durationMin!) : null;
+      const late = s.first_in != null && workDay ? Math.max(0, minutesOfDay(s.first_in, tz) - (sh * 60 + sm)) : 0;
+      rows.push({
+        date, status: done ? 'Present' : 'IN', first_in: s.first_in, last_out: done ? s.last_out : null,
+        durationMin, breakMin: brk, actualMin: durationMin == null ? null : durationMin - (brk ?? 0), lateHours: +(late / 60).toFixed(2),
+        remark: holiday.get(date) ?? (workDay ? '' : 'Rest day'),
+      });
+    }
+    rows.reverse();
+    return {
+      employee, rows,
+      total: {
+        present: rows.filter(r => r.status !== 'Absent').length, absent: rows.filter(r => r.status === 'Absent').length,
+        actualMin: rows.reduce((a, r) => a + (r.actualMin ?? 0), 0), lateHours: +rows.reduce((a, r) => a + r.lateHours, 0).toFixed(2),
+      },
+    };
+  });
+}
+
+export const COMPANY = 'Daewoo Electronics Sales & Services (M) Sdn Bhd';

@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
 import { api, post, fmtTime, signOut } from '@/lib/client';
-import { fmtDist, NOTICE_VERSION, type SiteMatch } from '@/lib/hr';
+import { checkinId, fmtDist, NOTICE_VERSION, type SiteMatch } from '@/lib/hr';
 
 type User = { name: string; emp_no: string; department: string };
-type P = { type: 'in' | 'out'; ts: number };
+type P = { id: number; type: 'in' | 'out'; ts: number };
 type Geo = { latitude: number; longitude: number; accuracy: number; at: number };
 const WEAK_GPS_M = 100;
 const ASKED_KEY = 'daema-sensors'; // set once this phone has been through the notice, so the OS prompts aren't sprung on anyone
@@ -39,7 +39,7 @@ export function Attendance({ user }: { user: User }) {
   const [shot, setShot] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const [done, setDone] = useState<{ type: 'in' | 'out'; ts: number; photo: string; site: SiteMatch | null } | null>(null);
+  const [done, setDone] = useState<{ checkinId: string; type: 'in' | 'out'; ts: number; photo: string; site: SiteMatch | null } | null>(null);
   const [gate, setGate] = useState<'notice' | 'device' | null>(null);
   const [wait, setWait] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
@@ -116,7 +116,7 @@ export function Attendance({ user }: { user: User }) {
       const v = video.current;
       const photo = camOk && v?.videoWidth ? toJpeg(v, v.videoWidth, v.videoHeight, user.name) : await fromPicker();
       setShot(photo);
-      const r = await post<P & { site: SiteMatch | null }>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo, device: deviceId(), gpsAge: Date.now() - geo.at });
+      const r = await post<P & { checkinId: string; site: SiteMatch | null }>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo, device: deviceId(), gpsAge: Date.now() - geo.at });
       setDone({ ...r, photo }); // full-screen confirmation covers the button, so a second tap can't undo this one
       navigator.vibrate?.([60, 40, 60]);
       await load();
@@ -170,7 +170,7 @@ export function Attendance({ user }: { user: User }) {
           <h3>Today</h3>
           <ul className="log">
             {today.length ? today.map(p => (
-              <li key={p.ts}><span className={`pill ${p.type}`}>{p.type === 'in' ? 'In' : 'Out'}</span><b>{fmtTime(p.ts)}</b></li>
+              <li key={p.id}><span className={`pill ${p.type}`}>{p.type === 'in' ? 'In' : 'Out'}</span><span className="muted small mono">{checkinId(p.id)}</span><b>{fmtTime(p.ts)}</b></li>
             )) : <li className="muted">No records yet</li>}
           </ul>
         </div>
@@ -212,6 +212,7 @@ export function Attendance({ user }: { user: User }) {
             <div className="clock">{fmtTime(done.ts)}</div>
             <p className="muted small">{new Date(done.ts).toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
             <img src={done.photo} alt="Your check-in selfie" />
+            <p className="small">Check-in ID <b className="mono">{done.checkinId}</b><br /><span className="muted">Quote this to HR if there is a problem with this record</span></p>
             {done.site && (done.site.inside
               ? <p><span className="pill in">At {done.site.name}</span></p>
               : <p><span className="pill warn">{fmtDist(done.site.distance)} from {done.site.name}</span><br />

@@ -8,7 +8,7 @@ export async function GET() {
   const { day } = await currentShift(me.id); // after midnight an open shift still shows yesterday's check-in
   const sql = await db();
   const [today, [{ notice_version }]] = await Promise.all([
-    sql`SELECT type, ts FROM hr.punches WHERE user_id = ${me.id} AND day = ${day} ORDER BY ts`,
+    sql`SELECT id, type, ts FROM hr.punches WHERE user_id = ${me.id} AND day = ${day} ORDER BY ts`,
     sql`SELECT notice_version FROM hr.users WHERE id = ${me.id}`,
   ]);
   return Response.json({ user: me, today, noticeAcked: notice_version === NOTICE_VERSION });

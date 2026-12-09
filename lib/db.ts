@@ -2,7 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import postgres from 'postgres';
 import { ensureBucket } from './storage';
-import type { Site } from './hr';
+import { DEFAULT_RULES, type Site, type WorkRules } from './hr';
 
 export const TZ = process.env.APP_TZ || 'Asia/Kuala_Lumpur';
 
@@ -62,6 +62,10 @@ const SCHEMA = `
   ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS notice_version text; -- privacy notice the employee acknowledged (PDPA s.7)
   ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS notice_at bigint;
   CREATE INDEX IF NOT EXISTS punches_device ON hr.punches(device) WHERE device IS NOT NULL;
+  -- v4: when each employee was added, so reports don't mark them Absent before they joined (existing staff: first punch)
+  ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS created bigint DEFAULT (extract(epoch from now()) * 1000)::bigint;
+  UPDATE hr.users u SET created = p.first FROM (SELECT user_id, MIN(ts) first FROM hr.punches GROUP BY user_id) p
+    WHERE p.user_id = u.id AND p.first < u.created;
   -- The app connects as the database owner; RLS with no policies keeps Supabase's public API (anon key) out.
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.sessions ENABLE ROW LEVEL SECURITY;
@@ -71,7 +75,7 @@ const SCHEMA = `
 `;
 
 // Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
-const SCHEMA_VERSION = '3';
+const SCHEMA_VERSION = '4';
 type Q = postgres.Sql | postgres.TransactionSql;
 const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
   ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'
@@ -122,6 +126,9 @@ export const MIN_ATTENDANCE_DAYS = 365; // floor so a typo can't wipe payroll hi
 /** Work sites (geofences) that check-ins are matched against. */
 export const getSites = async (): Promise<Site[]> => JSON.parse((await getSetting('sites')) ?? '[]');
 export const setSites = (sites: Site[]) => setSetting('sites', JSON.stringify(sites));
+/** Work start, break, working days and holidays: drive Absent, Late and Actual in the transactions report. */
+export const getWorkRules = async (): Promise<WorkRules> => ({ ...DEFAULT_RULES, ...JSON.parse((await getSetting('work_rules')) ?? '{}') });
+export const setWorkRules = (r: WorkRules) => setSetting('work_rules', JSON.stringify(r));
 
 // --- shifts ---
 const MAX_SHIFT_MS = 16 * 3600e3;

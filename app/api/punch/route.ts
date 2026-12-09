@@ -1,5 +1,5 @@
 import { db, currentShift, getSites } from '@/lib/db';
-import { matchSite, NOTICE_VERSION } from '@/lib/hr';
+import { matchSite, NOTICE_VERSION, checkinId } from '@/lib/hr';
 import { uploadPhoto, deletePhotos } from '@/lib/storage';
 import { apiUser, bad } from '@/lib/auth';
 
@@ -27,17 +27,18 @@ export async function POST(req: Request) {
   const type = open ? 'out' : 'in'; // one button toggles check-in / check-out
   const file = `${day}_${me.id}_${ts}.jpg`;
   await uploadPhoto(file, img);
+  let id: number;
   try {
     // audit details: all phone-reported, so used only to flag, never trusted for access
     const ua = req.headers.get('user-agent')?.slice(0, 300) ?? null;
     const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || req.headers.get('x-real-ip') || null;
     const dev = typeof device === 'string' && /^[\w-]{8,64}$/.test(device) ? device : null;
     const age = Number.isFinite(gpsAge) ? Math.min(Math.max(Math.round(gpsAge / 1000), 0), 86400) : null;
-    await sql`INSERT INTO hr.punches (user_id, type, ts, day, lat, lng, acc, photo, ua, ip, device, gps_age)
-              VALUES (${me.id}, ${type}, ${ts}, ${day}, ${lat}, ${lng}, ${Number.isFinite(acc) ? acc : null}, ${file}, ${ua}, ${ip}, ${dev}, ${age})`;
+    [{ id }] = await sql`INSERT INTO hr.punches (user_id, type, ts, day, lat, lng, acc, photo, ua, ip, device, gps_age)
+              VALUES (${me.id}, ${type}, ${ts}, ${day}, ${lat}, ${lng}, ${Number.isFinite(acc) ? acc : null}, ${file}, ${ua}, ${ip}, ${dev}, ${age}) RETURNING id`;
   } catch (e) {
     await deletePhotos([file]).catch(() => {}); // no row will point at it, so cleanup could never find it
     throw e;
   }
-  return Response.json({ type, ts, site: matchSite(lat, lng, await getSites()) });
+  return Response.json({ id, checkinId: checkinId(id), type, ts, site: matchSite(lat, lng, await getSites()) });
 }

@@ -16,6 +16,12 @@ export function ExportPanel() {
   return (
     <section className="grid two">
       <div className="card">
+        <h3>Attendance Transactions</h3>
+        <p className="small muted">The monthly sheet in DAEMA's paper format: one table per employee with status, first check in,
+          last check out, duration, break, actual hours and lateness. Print it, save as PDF, or download as CSV.</p>
+        <a className="btn" href="/admin/transactions">Open monthly report</a>
+      </div>
+      <div className="card">
         <h3>Export attendance</h3>
         <div className="row field">
           <div><label htmlFor="from">From</label><input type="date" id="from" value={from} onChange={e => set([e.target.value, to])} /></div>

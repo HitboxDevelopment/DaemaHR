@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmtTime, isoDay } from '@/lib/client';
 import type { Emp, Stats } from './types';
+import { checkinId } from '@/lib/hr';
 
 import { SitePill, FlagBadge } from './PunchBits';
 
@@ -74,7 +75,7 @@ export function Dashboard() {
               onClick={() => setZoom(p.photo_url!)} />}</td>
             <td><Name id={p.user_id} day={p.day} name={p.name} no={p.emp_no} /></td>
             <td><span className={`pill ${p.type}`}>{p.type === 'in' ? 'Check in' : 'Check out'}</span></td>
-            <td>{fmtTime(p.ts)}</td>
+            <td>{fmtTime(p.ts)}<br /><span className="muted small mono">{checkinId(p.id)}</span></td>
             <td><a href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noopener noreferrer">
               {p.lat.toFixed(4)}, {p.lng.toFixed(4)}</a>{p.acc != null && <span className="muted small"> ±{Math.round(p.acc)}m</span>}</td>
             <td style={{ whiteSpace: 'nowrap' }}><SitePill site={p.site} /> <FlagBadge flags={p.flags} /></td>

@@ -6,6 +6,7 @@ import { Employees } from './Employees';
 import { ImportPanel } from './ImportPanel';
 import { ExportPanel } from './ExportPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { SearchBox } from './SearchBox';
 
 export const TABS = [
   { key: 'dash', label: 'Dashboard', title: 'Dashboard' },
@@ -21,6 +22,7 @@ export function AdminApp({ initialTab }: { initialTab?: string }) {
     <Shell who="HR Admin" sub="daema.hr.hitbox.my" tabs={TABS} active={tab} onTab={setTab}>
       <section className="hero"><div className="wrap">
         <h1>{TABS.find(t => t.key === tab)!.title}</h1>
+        <SearchBox />
       </div></section>
       <main className="wrap">
         {tab === 'dash' && <Dashboard />}

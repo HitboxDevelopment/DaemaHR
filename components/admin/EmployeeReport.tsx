@@ -1,6 +1,6 @@
 'use client';
 import { SearchBox } from './SearchBox';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from '../Shell';
 import { TABS } from './AdminApp';
 import { range } from './ExportPanel';
@@ -38,6 +38,15 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
     }).catch(e => setErr(e.message));
   }, [id, from, to]);
   useEffect(() => { load(); }, [load]);
+  // links like #p123 (one check-in) or #d2026-12-07 (one day) point into content that only exists once the report loads
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!r || jumped.current || !location.hash) return;
+    jumped.current = true;
+    const el = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    el?.classList.add('hit'); // :target doesn't apply to elements added after the page loaded
+    el?.scrollIntoView({ block: 'start' });
+  }, [r]);
 
   const e = r?.employee, s = r?.summary;
   const punches = (r?.punches ?? []).filter(p => !onlyFlagged || p.flags.length);

@@ -9,10 +9,19 @@ export type LeaveRow = {
 };
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
 
+/** Leave types with this employee's own yearly days where HR set them (`default` keeps the company figure).
+ *  shortcut: one figure for every year; add per-year quotas if carry-forward or service-based increases are needed. */
+export async function typesFor(userId: number): Promise<(LeaveType & { default: number; custom: boolean })[]> {
+  const sql = await db();
+  const [types, [u]] = await Promise.all([getLeaveTypes(), sql<{ leave_quota: Record<string, number> }[]>`SELECT leave_quota FROM hr.users WHERE id = ${userId}`]);
+  const q = u?.leave_quota ?? {};
+  return types.map(t => ({ ...t, default: t.days, days: q[t.code] ?? t.days, custom: q[t.code] != null }));
+}
+
 /** Days per type this year: approved (used) and pending (waiting on HR). */
 export async function balances(userId: number, year = dayOf(Date.now()).slice(0, 4)) {
   const sql = await db();
-  const types = await getLeaveTypes();
+  const types = await typesFor(userId);
   // shortcut: a leave counts in the year it starts; split year-crossing leave into two applications if that matters
   const rows = await sql<{ type: string; status: string; days: number }[]>`
     SELECT type, status, SUM(days)::float8 days FROM hr.leaves
@@ -23,8 +32,8 @@ export async function balances(userId: number, year = dayOf(Date.now()).slice(0,
 }
 
 /** Validate and store a leave application from an employee. Returns an error [message, status] or the new id. */
-export async function applyLeave(userId: number, b: any): Promise<{ id: number } | [string, number]> {
-  const types = await getLeaveTypes();
+export async function applyLeave(userId: number, b: any, by?: { admin: number; force?: boolean }): Promise<{ id: number } | [string, number]> {
+  const types = await typesFor(userId);
   const type: LeaveType | undefined = types.find(t => t.code === b?.type);
   if (!type) return ['Pick a leave type', 400];
   if (!isDay(b?.from) || !isDay(b?.to)) return ['Pick the first and last day of your leave', 400];
@@ -32,7 +41,9 @@ export async function applyLeave(userId: number, b: any): Promise<{ id: number }
   const today = dayOf(Date.now());
   if (from > to) return ['The last day must be on or after the first day', 400];
   if ((Date.parse(to) - Date.parse(from)) / 864e5 + 1 > MAX_LEAVE_SPAN) return [`One application can cover up to ${MAX_LEAVE_SPAN} days`, 400];
-  if (Date.parse(from) < Date.parse(today) - LEAVE_BACKDATE_DAYS * 864e5) return [`Leave can be applied for up to ${LEAVE_BACKDATE_DAYS} days back`, 400];
+  // HR logging leave (paper forms, sick calls) may go back a year; staff 30 days
+  const back = by ? 366 : LEAVE_BACKDATE_DAYS;
+  if (Date.parse(from) < Date.parse(today) - back * 864e5) return [by ? 'Leave can be logged up to a year back' : `Leave can be applied for up to ${back} days back`, 400];
   if (Date.parse(to) > Date.parse(today) + 400 * 864e5) return ['That is too far ahead', 400];
   const half = b?.half === 'am' || b?.half === 'pm' ? b.half as 'am' | 'pm' : null;
   if (half && from !== to) return ['A half day must be a single day', 400];
@@ -51,19 +62,23 @@ export async function applyLeave(userId: number, b: any): Promise<{ id: number }
   return sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(7001, ${userId}::int)`; // one application at a time per person: overlap and balance checks can't race
     const [{ n }] = await tx`SELECT COUNT(*)::int n FROM hr.leaves WHERE user_id = ${userId} AND status = 'pending'`;
-    if (n >= 10) return ['You have 10 applications waiting for HR. Wait for some to be decided first.', 429] as [string, number];
+    if (!by && n >= 10) return ['You have 10 applications waiting for HR. Wait for some to be decided first.', 429] as [string, number];
     const clash = await tx`SELECT id FROM hr.leaves WHERE user_id = ${userId} AND status IN ('pending','approved')
                            AND start_day <= ${to} AND end_day >= ${from} AND NOT (${half}::text IS NOT NULL AND half IS NOT NULL AND half <> ${half})`;
-    if (clash.length) return ['You already have leave on some of these days', 409] as [string, number];
+    if (clash.length) return [by ? 'They already have leave on some of these days' : 'You already have leave on some of these days', 409] as [string, number];
     if (type.days) {
       const [{ taken }] = await tx`SELECT COALESCE(SUM(days), 0)::float8 taken FROM hr.leaves WHERE user_id = ${userId} AND type = ${type.code}
                                    AND status IN ('pending','approved') AND start_day LIKE ${from.slice(0, 4) + '-%'}`;
-      if (taken + days > type.days) return [`Only ${type.days - taken} day(s) of ${type.name} left this year`, 400] as [string, number];
+      // HR may knowingly go over (422 lets the form ask "log anyway?"); staff can't
+      if (taken + days > type.days && !by?.force) return [`Only ${type.days - taken} day(s) of ${type.name} left this year`, by ? 422 : 400] as [string, number];
     }
     const file = photo ? `leave/${userId}_${Date.now()}.jpg` : null;
     if (file) await uploadPhoto(file, photo!); // inside the transaction: an upload failure leaves no row
-    const [{ id }] = await tx`INSERT INTO hr.leaves(user_id, type, start_day, end_day, half, days, reason, attachment, created)
-      VALUES (${userId}, ${type.code}, ${from}, ${to}, ${half}, ${days}, ${reason}, ${file}, ${Date.now()}) RETURNING id`
+    // logged by HR: approved straight away, recorded as decided by them
+    const now = Date.now();
+    const [{ id }] = await tx`INSERT INTO hr.leaves(user_id, type, start_day, end_day, half, days, reason, attachment, created, status, decided_by, decided_at, note)
+      VALUES (${userId}, ${type.code}, ${from}, ${to}, ${half}, ${days}, ${reason}, ${file}, ${now},
+              ${by ? 'approved' : 'pending'}, ${by?.admin ?? null}, ${by ? now : null}, ${by ? 'Logged by HR' : null}) RETURNING id`
       .catch(async e => { if (file) await deletePhotos([file]).catch(() => {}); throw e; });
     return { id };
   });

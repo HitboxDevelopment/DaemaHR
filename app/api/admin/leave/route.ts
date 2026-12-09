@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { apiUser, bad } from '@/lib/auth';
-import { balances } from '@/lib/leave';
+import { applyLeave, balances } from '@/lib/leave';
 import { signedPhotoUrls } from '@/lib/storage';
 
 const STATUSES = ['pending', 'approved', 'rejected', 'cancelled'];
@@ -31,11 +31,22 @@ export async function GET(req: Request) {
   })), { headers: { 'Cache-Control': 'no-store' } });
 }
 
-/** Decide a pending application: {id, decision: 'approved' | 'rejected', note?}. */
+/** Decide a pending application: {id, decision: 'approved' | 'rejected', note?}.
+ *  Or log leave for someone (paper form, sick call): {log: {user_id, type, from, to, half?, reason?, attachment?}, force?}: approved at once. */
 export async function POST(req: Request) {
   const me = await apiUser('admin');
   if (me instanceof Response) return me;
-  const { id, decision, note } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  if (body?.log) {
+    const sql = await db();
+    const [u] = await sql`SELECT id FROM hr.users WHERE id = ${Number(body.log.user_id) || 0} AND role = 'employee'`;
+    if (!u) return bad('Pick an employee');
+    const r = await applyLeave(u.id, body.log, { admin: me.id, force: body.force === true });
+    if (Array.isArray(r)) return bad(...r);
+    console.log(`leave ${r.id} logged for user ${u.id} by admin ${me.id}`);
+    return Response.json(r);
+  }
+  const { id, decision, note } = body;
   if (decision !== 'approved' && decision !== 'rejected') return bad('Approve or reject');
   const sql = await db();
   const r = await sql`UPDATE hr.leaves SET status = ${decision}, decided_by = ${me.id}, decided_at = ${Date.now()},

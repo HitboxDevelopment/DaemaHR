@@ -89,6 +89,8 @@ const SCHEMA = `
   ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS note text;
   -- v7: password set by HR (new, imported, reset): the employee must choose their own before using the app
   ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS must_change_pw boolean NOT NULL DEFAULT false;
+  -- v8: per-employee leave days per year, by type code ({"AL": 16}); types not listed use the company default
+  ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS leave_quota jsonb NOT NULL DEFAULT '{}';
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.sessions ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.punches ENABLE ROW LEVEL SECURITY;
@@ -97,7 +99,7 @@ const SCHEMA = `
 `;
 
 // Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
-const SCHEMA_VERSION = '7';
+const SCHEMA_VERSION = '8';
 type Q = postgres.Sql | postgres.TransactionSql;
 const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
   ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'

@@ -260,7 +260,7 @@ try {
   assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(6), half: 'pm' })).r.status, 200, 'morning and afternoon halves can both be taken');
   assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(7), half: 'pm' })).r.status, 400, 'half day is one day');
   const myLv = (await call('/api/leave', {}, emp)).body;
-  assert.deepStrictEqual(myLv.balances.find(b => b.code === 'AL'), { code: 'AL', name: 'Annual leave', days: 12, doc: false, used: 0, pending: 3.5, left: 8.5 });
+  assert.deepStrictEqual(myLv.balances.find(b => b.code === 'AL'), { code: 'AL', name: 'Annual leave', days: 12, default: 12, custom: false, doc: false, used: 0, pending: 3.5, left: 8.5 });
   assert.deepStrictEqual([myLv.leaves.length, myLv.leaves.at(-1).attachment], [3, true]);
   assert.strictEqual((await call('/api/leave', {}, emp2)).body.leaves.length, 0, 'staff only see their own leave');
   assert.strictEqual((await call('/api/leave', { method: 'POST', body: JSON.stringify({ cancel: a1.body.id }) }, emp2)).r.status, 409, 'cannot cancel someone else\'s');
@@ -325,7 +325,7 @@ try {
   assert.match(mine, /Checked out \d+ min after checking in/);
   assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
   assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
-  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '7');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '8');
 
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);
@@ -471,6 +471,30 @@ try {
   assert.strictEqual(objects.has('del_me.jpg'), false, 'selfie deleted from storage');
   assert.strictEqual((await pg`SELECT COUNT(*)::int n FROM hr.punches WHERE user_id = ${ne.id}`)[0].n, 0);
   assert.strictEqual((await call(`/api/admin/employees/${ne.id}`, {}, admin2)).r.status, 404);
+
+  // per-employee leave entitlement, and HR logging leave
+  const q0 = (await call(`/api/admin/employees/${fs.id}`, {}, admin2)).body.leave.find(b => b.code === 'AL');
+  assert.deepStrictEqual([q0.days, q0.default, q0.custom], [12, 12, false]);
+  const setQ = leaveQuota => call(`/api/admin/employees/${fs.id}`, { method: 'POST', body: JSON.stringify({ leaveQuota }) }, admin2);
+  for (const bad of [{ AL: 2.3 }, { AL: 'x' }, { ZZ: 1 }, { AL: -1 }, [1]]) assert.strictEqual((await setQ(bad)).r.status, 400, JSON.stringify(bad));
+  assert.strictEqual((await setQ({ AL: 3, MC: '', EL: 3 })).r.status, 200);
+  const q1 = (await call(`/api/admin/employees/${fs.id}`, {}, admin2)).body.leave;
+  assert.deepStrictEqual(q1.filter(b => b.custom).map(b => [b.code, b.days, b.default]), [['AL', 3, 12]], 'same-as-default and blank are not overrides');
+  assert.strictEqual((await call('/api/leave', {}, emp2)).body.balances.find(b => b.code === 'AL').days, 3, 'employee sees their own entitlement');
+  const mon = (() => { const d = new Date(Date.now() - 60 * 864e5); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d; })();
+  const dayN = n => new Date(mon.getTime() + n * 864e5).toISOString().slice(0, 10);
+  const logLv = (extra, force) => call('/api/admin/leave', { method: 'POST', body: JSON.stringify({ log: { user_id: fs.id, type: 'AL', from: dayN(0), to: dayN(4), reason: 'paper form', ...extra }, force }) }, admin2);
+  const used = (await call(`/api/admin/employees/${fs.id}`, {}, admin2)).body.leave.find(b => b.code === 'AL');
+  const over = await logLv();
+  if (used.left < 5) assert.strictEqual(over.r.status, 422, 'over the entitlement: HR is asked first');
+  const lg = over.r.status === 200 ? over : await logLv({}, true);
+  assert.strictEqual(lg.r.status, 200);
+  const [row] = await pg`SELECT status, decided_by, note FROM hr.leaves WHERE id = ${lg.body.id}`;
+  assert.deepStrictEqual([row.status, row.note, !!row.decided_by], ['approved', 'Logged by HR', true]);
+  assert.strictEqual((await logLv({}, true)).r.status, 409, 'no double logging');
+  assert.strictEqual((await logLv({ user_id: 999999 })).r.status, 400);
+  assert.strictEqual((await call('/api/admin/leave', { method: 'POST', body: JSON.stringify({ log: { user_id: fs.id, type: 'AL', from: dayN(0), to: dayN(0) } }) }, emp2)).r.status, 403, 'HR only');
+  assert.ok((await call(`/api/admin/employees/${fs.id}`, {}, admin2)).body.leave.find(b => b.code === 'AL').left < used.left);
 
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }

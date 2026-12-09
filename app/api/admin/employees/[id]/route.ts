@@ -1,5 +1,8 @@
 import { db, hash, randomPassword } from '@/lib/db';
 import { deletePhotos } from '@/lib/storage';
+import { balances } from '@/lib/leave';
+import { cleanLeaveQuota } from '@/lib/hr';
+import { getLeaveTypes } from '@/lib/db';
 import { apiUser, bad } from '@/lib/auth';
 
 async function target(params: Promise<{ id: string }>) {
@@ -16,7 +19,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const me = await apiUser('admin');
   if (me instanceof Response) return me;
   const u = await target(params);
-  return u ? Response.json(u) : bad('Not found', 404);
+  return u ? Response.json({ ...u, leave: await balances(u.id) }, { headers: { 'Cache-Control': 'no-store' } }) : bad('Not found', 404);
 }
 
 /** Change any of: emp_no, name, department, active, field, password (password: true generates one and returns it once). */
@@ -33,6 +36,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { active, field } = body;
   const password = body.password === true ? randomPassword() : body.password ? String(body.password) : null;
   if (password && password.length < 6) return bad('Password must be at least 6 characters');
+  const quota = body.leaveQuota === undefined ? undefined : cleanLeaveQuota(body.leaveQuota, await getLeaveTypes());
+  if (typeof quota === 'string') return bad(quota);
 
   const sql = await db();
   try {
@@ -40,6 +45,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       emp_no = ${emp_no ?? u.emp_no}, name = ${name ?? u.name}, department = ${department ?? u.department},
       active = ${typeof active === 'boolean' ? active : u.active}, field = ${typeof field === 'boolean' ? field : u.field}
       ${password ? sql`, pass = ${hash(password)}, must_change_pw = true` : sql``}
+      ${quota ? sql`, leave_quota = ${sql.json(quota)}` : sql``}
       WHERE id = ${u.id}`;
   } catch (e) {
     if ((e as { code?: string }).code === '23505') return bad(`Employee ID "${emp_no}" is already taken`, 409);

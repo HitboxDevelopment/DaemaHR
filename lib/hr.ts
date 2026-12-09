@@ -308,6 +308,21 @@ export function cleanLeaveTypes(x: any): LeaveType[] | string {
   return out;
 }
 
+/** Clean HR's per-employee quotas: known type codes only, 0–366 days in half days; blank removes the override. */
+export function cleanLeaveQuota(x: unknown, types: LeaveType[]): Record<string, number> | string {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return 'Leave entitlement must be a list of days per type';
+  const out: Record<string, number> = {};
+  for (const [code, v] of Object.entries(x)) {
+    if (v === null || v === '') continue;
+    const t = types.find(t => t.code === code);
+    if (!t) return `Unknown leave type ${code}`;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 366 || n * 2 !== Math.round(n * 2)) return `${t.name}: enter 0–366 days (half days allowed)`;
+    if (n !== t.days) out[code] = n; // same as the default: no override
+  }
+  return out;
+}
+
 /** Working days a leave uses: holidays and rest days are free; a half day is 0.5. */
 export function leaveDays(from: string, to: string, half: 'am' | 'pm' | null, rules: WorkRules) {
   const holidays = new Set(rules.holidays.map(h => h.date));

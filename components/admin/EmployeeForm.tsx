@@ -5,7 +5,9 @@ import { TABS } from './AdminApp';
 import { SearchBox } from './SearchBox';
 import { api, post } from '@/lib/client';
 
-type E = { id: number; emp_no: string; name: string; department: string; active: boolean; field: boolean };
+type Bal = { code: string; name: string; days: number; default: number; custom: boolean; used: number; pending: number; left: number | null };
+type E = { id: number; emp_no: string; name: string; department: string; active: boolean; field: boolean; leave?: Bal[] };
+const fmtN = (n: number) => String(+n.toFixed(1));
 const BLANK = { emp_no: '', name: '', department: '', active: true, field: false };
 
 /** Add an employee (no id) or edit one: details, field staff, active, and password reset. */
@@ -16,10 +18,13 @@ export function EmployeeForm({ id }: { id?: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string; pw?: string; newId?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(''); // typed employee ID to confirm deletion
+  const [quota, setQuota] = useState<Record<string, string>>({}); // per-type days as typed; '' = company default
+  const [qMsg, setQMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (id) api<E>(`/api/admin/employees/${id}`).then(x => {
       setSaved(x); setE(x);
+      setQuota(Object.fromEntries((x.leave ?? []).map(b => [b.code, b.custom ? String(b.days) : ''])));
       if (location.hash === '#delete') setTimeout(() => document.getElementById('delete')?.scrollIntoView({ block: 'center' }), 50); // rendered after load
     }).catch(err => setMsg({ ok: false, text: (err as Error).message }));
   }, [id]);
@@ -52,6 +57,18 @@ export function EmployeeForm({ id }: { id?: string }) {
       setPw('');
       setMsg({ ok: true, text: 'Password reset. They will be asked to choose their own when they next sign in.', pw: r.password ?? undefined });
     } catch (err) { setMsg({ ok: false, text: (err as Error).message }); }
+    setBusy(false);
+  }
+
+  async function saveQuota() {
+    setBusy(true); setQMsg(null);
+    try {
+      await post(`/api/admin/employees/${id}`, { leaveQuota: quota });
+      const x = await api<E>(`/api/admin/employees/${id}`);
+      setSaved(s => s && { ...s, leave: x.leave });
+      setQuota(Object.fromEntries((x.leave ?? []).map(b => [b.code, b.custom ? String(b.days) : ''])));
+      setQMsg({ ok: true, text: 'Leave entitlement saved.' });
+    } catch (err) { setQMsg({ ok: false, text: (err as Error).message }); }
     setBusy(false);
   }
 
@@ -105,6 +122,31 @@ export function EmployeeForm({ id }: { id?: string }) {
               <button className="btn" disabled={busy || (!!id && !changed)}>{busy ? 'Saving…' : id ? 'Save changes' : 'Add employee'}</button>
             </div>
           </form>
+        )}
+
+        {id && saved?.leave && (
+          <div className="card">
+            <h3>Leave entitlement</h3>
+            <p className="muted small">Days per year for {saved.name}. Leave a box empty to use the company default from Settings → Leave.</p>
+            <div className="table"><table className="quota">
+              <thead><tr><th>Type</th><th>Days a year</th><th>Used</th><th>Waiting</th><th>Left</th></tr></thead>
+              <tbody>{saved.leave.map(b => (
+                <tr key={b.code}>
+                  <td><b>{b.code}</b> <span className="muted small">{b.name}</span></td>
+                  <td><input type="number" min={0} max={366} step={0.5} inputMode="decimal" aria-label={`${b.name} days a year`} value={quota[b.code] ?? ''}
+                    placeholder={b.default ? `${b.default} (default)` : 'No limit'} onChange={ev => setQuota({ ...quota, [b.code]: ev.target.value })} /></td>
+                  <td>{fmtN(b.used)}</td><td>{b.pending ? fmtN(b.pending) : '–'}</td>
+                  <td>{b.left == null ? 'No limit' : <b className={b.left < 0 ? 'bad-text' : ''}>{fmtN(b.left)}</b>}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+            <p className="muted small">0 means no yearly limit, the same as in Settings. Used and waiting are for this year.</p>
+            {qMsg && <div className={`msg show ${qMsg.ok ? 'ok' : 'err'}`} role="status">{qMsg.text}</div>}
+            <div className="row">
+              <a className="btn ghost" href={`/admin?tab=leave&log=${saved.id}`}>Log leave for {saved.name.split(' ')[0]}</a>
+              <button type="button" className="btn" disabled={busy} onClick={saveQuota}>Save entitlement</button>
+            </div>
+          </div>
         )}
 
         {id && saved && (

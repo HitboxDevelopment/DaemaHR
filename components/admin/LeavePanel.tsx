@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/client';
-import { leaveId } from '@/lib/hr';
+import { leaveId, type WorkRules } from '@/lib/hr';
+import { LogLeave } from './LogLeave';
 
 type Row = {
   id: number; user_id: number; emp_no: string; name: string; department: string; type: string; start_day: string; end_day: string;
@@ -22,6 +23,13 @@ export function LeavePanel({ onCount }: { onCount?: (n: number) => void }) {
   const [past, setPast] = useState<Row[] | null>(null);
   const [zoom, setZoom] = useState('');
   const [err, setErr] = useState('');
+  const [log, setLog] = useState<number | 0 | null>(null); // open "Log leave", optionally for one employee
+  const [rules, setRules] = useState<WorkRules | null>(null);
+  useEffect(() => {
+    const l = new URLSearchParams(location.search).get('log');
+    if (l != null) setLog(Number(l) || 0);
+  }, []);
+  useEffect(() => { if (log != null && !rules) api<{ workRules: WorkRules }>('/api/admin/settings').then(x => setRules(x.workRules)); }, [log, rules]);
 
   const load = useCallback(() => Promise.all([api<Row[]>('/api/admin/leave'), api<Row[]>('/api/admin/leave?status=' + status)])
     .then(([p, h]) => { setPending(p); setPast(h); onCount?.(p.length); setErr(''); })
@@ -41,6 +49,9 @@ export function LeavePanel({ onCount }: { onCount?: (n: number) => void }) {
   return (
     <section className="grid">
       {err && <div className="msg show err">{err}</div>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" onClick={() => setLog(0)}>+ Log leave</button></div>
+      {log != null && <LogLeave rules={rules} preset={log || undefined} onClose={() => setLog(null)}
+        onDone={() => { setLog(null); setStatus('approved'); load(); history.replaceState(null, '', '/admin?tab=leave'); }} />}
       <div className="card"><h3>Waiting for approval {!!pending?.length && <span className="pill warn">{pending.length}</span>}</h3>
         {!pending ? <p className="muted">Loading…</p> : !pending.length ? <p className="muted">Nothing waiting. 🎉</p> : (
           <div className="grid">{pending.map(l => (

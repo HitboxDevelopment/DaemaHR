@@ -1,1 +1,16 @@
-{"name":"DAEMA HR","short_name":"DAEMA HR","start_url":"/","display":"standalone","background_color":"#ffffff","theme_color":"#ee2e24","icons":[{"src":"/assets/icon.png","sizes":"192x192","type":"image/png"}]}
+{
+  "id": "/",
+  "name": "DAEMA HR",
+  "short_name": "DAEMA HR",
+  "description": "Attendance and HR portal for DAEMA employees",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ee2e24",
+  "icons": [
+    { "src": "/icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

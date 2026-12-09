@@ -103,7 +103,7 @@ footer{font-size:.75rem;color:var(--muted);text-align:center;padding:16px}
 .loc{font-size:.8rem;color:var(--muted);display:flex;gap:6px;align-items:center}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:none} .dot.ok{background:var(--ok)} .dot.bad{background:var(--red)}
 .emp{max-width:520px}
-.log li{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.log li{display:grid;grid-template-columns:96px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)} .log li .pill{justify-self:start}
 .log{list-style:none;margin:0;padding:0} .log li:last-child{border:0}
 
 /* safe-area padding for installed (home-screen) use on notched phones */
@@ -144,6 +144,10 @@ fieldset.days{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap
 .pill.checkpoint{background:#e8f0fe;color:#1a56b8}
 .btn.checkpoint{margin-top:10px}
 label.toggle{display:inline-flex;gap:6px;align-items:center;margin:0;font-size:.85rem;color:var(--ink);cursor:pointer} label.toggle input{width:18px;min-height:18px}
+.imp{max-width:520px;text-align:left} .imp-list{list-style:none;margin:8px 0;padding:0;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.imp-list li{border-bottom:1px solid var(--line)} .imp-list li:last-child{border:0}
+.imp-list label{display:grid;grid-template-columns:20px 108px 1fr;gap:8px;align-items:center;padding:7px 10px;margin:0;font-size:.9rem;color:var(--ink);cursor:pointer}
+.imp-list .pill{margin-left:6px}
 .pill.bad{background:#fde8e7;color:#b3261e}
 .leave-card{display:grid;grid-template-columns:1fr auto;gap:10px 14px;border:1px solid var(--line);border-radius:10px;padding:12px}
 .leave-card .leave-act{grid-column:1/-1}

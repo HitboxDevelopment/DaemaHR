@@ -179,7 +179,7 @@ export function Attendance({ user }: { user: User }) {
             {today.length ? today.map(p => (
               <li key={p.id}><span className={`pill ${p.type}`}>{LABEL[p.type]}</span>
                 <span className="muted small">{p.place && <>{p.place}<br /></>}<span className="mono">{checkinId(p.id)}</span></span><b>{fmtTime(p.ts)}</b></li>
-            )) : <li className="muted">No records yet</li>}
+            )) : <li className="muted" style={{ display: 'block' }}>No records yet</li>}
           </ul>
         </div>
       </main>

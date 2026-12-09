@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import postgres from 'postgres';
 import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM, NOTICE_VERSION,
   attendanceTransactions, cleanWorkRules, checkinId, parseCheckinId, DEFAULT_RULES,
-  leaveDays, cleanLeaveTypes, leaveId, parseLeaveId } from './lib/hr.ts';
+  leaveDays, cleanLeaveTypes, leaveId, parseLeaveId, parseHolidayFeed } from './lib/hr.ts';
 
 assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
 assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
@@ -17,6 +17,20 @@ const s = summarize([
   { user_id: 2, day: 'd', type: 'in', ts: 0 }]);
 assert.strictEqual(s[0].hours, 2.5);
 assert.strictEqual(s[1].status, 'Not checked out');
+{ // holiday import: national + this state's, no observances, tentative marked, same-day names merged, long lines unfolded
+  const ev = (date, summary, desc) => `BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:${date}\r\nDESCRIPTION:${desc}\r\nSUMMARY:${summary}\r\nEND:VEVENT\r\n`;
+  const ics = 'BEGIN:VCALENDAR\r\n' + ev('20270101', "New Year's Day (regional holiday)", 'Public holiday in Malacca\\, Penang\\, Sel\r\n angor\\, Kuala Lumpur')
+    + ev('20270201', 'Federal Territory Day (regional holiday)', 'Public holiday in Kuala Lumpur\\, Labuan\\, Putrajaya')
+    + ev('20270201', 'Thaipusam (regional holiday)', 'Public holiday in Selangor\\, Kuala Lumpur')
+    + ev('20270214', "Valentine's Day", 'Observance\\nTo hide observances')
+    + ev('20270310', 'Hari Raya Puasa (tentative)', 'Public holiday\\nDate is tentative and may change.')
+    + ev('20260501', 'Labour Day', 'Public holiday') + 'END:VCALENDAR';
+  assert.deepStrictEqual(parseHolidayFeed(ics, 2027, 'Selangor'), [
+    { date: '2027-01-01', name: "New Year's Day", tentative: false }, { date: '2027-02-01', name: 'Thaipusam', tentative: false },
+    { date: '2027-03-10', name: 'Hari Raya Puasa', tentative: true }]);
+  assert.deepStrictEqual(parseHolidayFeed(ics, 2027, 'Kuala Lumpur').map(h => h.name), ["New Year's Day", 'Federal Territory Day / Thaipusam', 'Hari Raya Puasa']);
+  assert.deepStrictEqual(parseHolidayFeed(ics, 2027, 'Sabah').map(h => h.date), ['2027-03-10']);
+}
 assert.deepStrictEqual(summarize([{ user_id: 1, day: 'd', type: 'in', ts: 0 }, { user_id: 1, day: 'd', type: 'checkpoint', ts: 1800e3 },
   { user_id: 1, day: 'd', type: 'out', ts: 3600e3 }]).map(x => [x.hours, x.status]), [[1, 'Complete']], 'checkpoints do not break a shift');
 
@@ -409,6 +423,8 @@ try {
   assert.match(tx2.rows[0].remark, /2 checkpoints/);
   assert.match((await call(`/api/admin/export?kind=punches&emp=${fs.id}`, {}, admin2)).body, /Checkpoint,.*Senheng Bukit Tinggi,Restocked brochures/);
 
+  assert.strictEqual((await call('/api/admin/holidays?year=2027&state=Atlantis', {}, admin2)).r.status, 400);
+  assert.strictEqual((await call('/api/admin/holidays?year=2027&state=Selangor', {}, emp2)).r.status, 403, 'HR only');
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }
 finally { process.kill(-srv.pid); storage.close(); await pg.end(); }

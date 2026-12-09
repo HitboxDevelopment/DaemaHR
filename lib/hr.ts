@@ -188,7 +188,7 @@ export function cleanWorkRules(x: any): WorkRules | string {
   if (!Number.isInteger(otAfter) || otAfter < 0 || otAfter > 240) return 'Minimum OT must be 0–240 minutes';
   const workDays = [...new Set<number>((Array.isArray(x?.workDays) ? x.workDays : []).map(Number))].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
   if (!workDays.length) return 'Pick at least one working day';
-  if (!Array.isArray(x?.holidays) || x.holidays.length > 100) return 'Up to 100 holidays';
+  if (!Array.isArray(x?.holidays) || x.holidays.length > 300) return 'Up to 300 holidays';
   const holidays: Holiday[] = [];
   for (const h of x.holidays) {
     if (!isDate(h?.date)) return 'Each holiday needs a valid date';
@@ -320,3 +320,25 @@ export function leaveDays(from: string, to: string, half: 'am' | 'pm' | null, ru
 }
 
 export const PUNCH_LABEL: Record<PunchType, string> = { in: 'Check in', out: 'Check out', checkpoint: 'Checkpoint' };
+
+export const MY_STATES = ['Johor', 'Kedah', 'Kelantan', 'Malacca', 'Negeri Sembilan', 'Pahang', 'Penang', 'Perak', 'Perlis', 'Sabah', 'Sarawak',
+  'Selangor', 'Terengganu', 'Kuala Lumpur', 'Labuan', 'Putrajaya'] as const;
+export type HolidaySuggestion = Holiday & { tentative: boolean };
+
+/** Public holidays for one year and state from Google's Malaysia holiday calendar (iCalendar text). Skips observances and other states' holidays. */
+export function parseHolidayFeed(ics: string, year: number, state: string): HolidaySuggestion[] {
+  const text = ics.replace(/\r?\n[ \t]/g, ''); // unfold long lines
+  const byDate = new Map<string, HolidaySuggestion>();
+  for (const ev of text.split('BEGIN:VEVENT').slice(1)) {
+    const get = (k: string) => new RegExp(`^${k}[^:\\n]*:(.*)$`, 'm').exec(ev)?.[1].trim().replace(/\\([,;\\])/g, '$1') ?? '';
+    const d = /^(\d{4})(\d{2})(\d{2})$/.exec(get('DTSTART'));
+    const desc = get('DESCRIPTION'), where = /^Public holiday(?: in ([^\\]*))?/.exec(desc);
+    if (!d || Number(d[1]) !== year || !where) continue; // observances (Valentine's Day etc.) aren't days off
+    if (where[1] && !where[1].split(',').map(s => s.trim()).includes(state)) continue;
+    const date = `${d[1]}-${d[2]}-${d[3]}`, tentative = /tentative/i.test(desc + get('SUMMARY'));
+    const name = get('SUMMARY').replace(/\s*\((regional holiday|tentative)\)/gi, '').trim();
+    const prev = byDate.get(date);
+    byDate.set(date, prev ? { date, name: `${prev.name} / ${name}`.slice(0, 60), tentative: prev.tentative || tentative } : { date, name: name.slice(0, 60), tentative });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}

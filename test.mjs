@@ -455,7 +455,7 @@ try {
   const two = (await call(`/api/admin/employees/${ne.id}`, {}, admin2)).body;
   assert.deepStrictEqual([two.emp_no, two.name, two.department, two.field], ['E10', 'Edited', '', true], 'untouched fields kept');
   const gen = (await ed({ password: true })).body.password;
-  assert.match(gen, /^[\w-]{8}$/);
+  assert.match(gen, /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/, 'readable: no 0/o/1/l/i');
   assert.strictEqual((await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: 'E10', password: gen }) })).r.status, 200, 'signs in with new ID and password');
 
   // delete employee: only when inactive, ID typed to confirm; takes their check-ins and photos with them

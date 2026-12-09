@@ -20,7 +20,10 @@ export const verify = (pw: string, stored: string) => {
   const [salt, h] = stored.split(':');
   return crypto.timingSafeEqual(Buffer.from(h, 'hex'), crypto.scryptSync(pw, salt, 32));
 };
-export const randomPassword = () => crypto.randomBytes(6).toString('base64url'); // 8 chars, 48 bits
+// No look-alikes (0/o, 1/l/i) so it can be read out or typed on a phone: 31 symbols, 12 picked = ~59 bits, e.g. "k7mx-p3wq-9tna"
+const PW_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+export const randomPassword = () =>
+  Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => PW_CHARS[crypto.randomInt(PW_CHARS.length)]).join('')).join('-');
 export const dayOf = (ts: number) => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD
 export const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('en-GB', { timeZone: TZ });
 

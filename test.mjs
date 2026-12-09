@@ -425,6 +425,22 @@ try {
 
   assert.strictEqual((await call('/api/admin/holidays?year=2027&state=Atlantis', {}, admin2)).r.status, 400);
   assert.strictEqual((await call('/api/admin/holidays?year=2027&state=Selangor', {}, emp2)).r.status, 403, 'HR only');
+  // add / edit employee pages
+  const ne = (await call('/api/admin/employees', { method: 'POST', body: JSON.stringify({ emp_no: 'E9', name: 'Edit Me', department: 'Sales', field: true }) }, admin2)).body;
+  assert.ok(ne.password, 'generated password returned once');
+  const one = (await call(`/api/admin/employees/${ne.id}`, {}, admin2)).body;
+  assert.deepStrictEqual([one.emp_no, one.name, one.department, one.field, one.active], ['E9', 'Edit Me', 'Sales', true, true]);
+  assert.strictEqual((await call(`/api/admin/employees/${ne.id}`, {}, emp2)).r.status, 403, 'HR only');
+  const ed = body => call(`/api/admin/employees/${ne.id}`, { method: 'POST', body: JSON.stringify(body) }, admin2);
+  assert.strictEqual((await ed({ emp_no: 'D2' })).r.status, 409, 'ID already taken');
+  assert.strictEqual((await ed({ name: '  ' })).r.status, 400);
+  assert.strictEqual((await ed({ emp_no: 'E10', name: 'Edited', department: '' })).r.status, 200);
+  const two = (await call(`/api/admin/employees/${ne.id}`, {}, admin2)).body;
+  assert.deepStrictEqual([two.emp_no, two.name, two.department, two.field], ['E10', 'Edited', '', true], 'untouched fields kept');
+  const gen = (await ed({ password: true })).body.password;
+  assert.match(gen, /^[\w-]{8}$/);
+  assert.strictEqual((await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: 'E10', password: gen }) })).r.status, 200, 'signs in with new ID and password');
+
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }
 finally { process.kill(-srv.pid); storage.close(); await pg.end(); }

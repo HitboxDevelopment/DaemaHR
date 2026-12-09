@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (pw && pw.length < 6) return bad('Password must be at least 6 characters');
   const password = pw || randomPassword();
   const sql = await db();
-  const [row] = await sql`INSERT INTO hr.users (emp_no, name, department, pass) VALUES (${emp_no}, ${name}, ${department}, ${hash(password)})
+  const [row] = await sql`INSERT INTO hr.users (emp_no, name, department, pass, field) VALUES (${emp_no}, ${name}, ${department}, ${hash(password)}, ${body.field === true})
                           ON CONFLICT (emp_no) DO NOTHING RETURNING id`;
   if (!row) return bad(`Employee ID "${emp_no}" is already taken`, 409);
   return Response.json({ id: row.id, emp_no, name, password: pw ? null : password }, { headers: { 'Cache-Control': 'no-store' } });

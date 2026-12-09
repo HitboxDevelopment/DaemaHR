@@ -148,6 +148,10 @@ label.toggle{display:inline-flex;gap:6px;align-items:center;margin:0;font-size:.
 .imp-list li{border-bottom:1px solid var(--line)} .imp-list li:last-child{border:0}
 .imp-list label{display:grid;grid-template-columns:20px 108px 1fr;gap:8px;align-items:center;padding:7px 10px;margin:0;font-size:.9rem;color:var(--ink);cursor:pointer}
 .imp-list .pill{margin-left:6px}
+.emp-form{display:grid;gap:16px;max-width:680px;padding-top:20px;padding-bottom:30px}
+label.check{display:flex;gap:10px;align-items:flex-start;margin:12px 0 0;color:var(--ink);font-size:.95rem;cursor:pointer}
+label.check input{width:18px;min-height:18px;margin-top:3px;flex:none}
+tr.rowlink{cursor:pointer} tr.rowlink:hover td{background:#f7f8f7}
 .pill.bad{background:#fde8e7;color:#b3261e}
 .leave-card{display:grid;grid-template-columns:1fr auto;gap:10px 14px;border:1px solid var(--line);border-radius:10px;padding:12px}
 .leave-card .leave-act{grid-column:1/-1}

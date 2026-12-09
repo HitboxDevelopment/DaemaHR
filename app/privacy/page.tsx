@@ -151,7 +151,7 @@ export default async function Privacy() {
           <p className="small muted">Jika terdapat sebarang percanggahan antara versi Bahasa Malaysia dan Bahasa Inggeris, versi Bahasa Inggeris akan diguna pakai.</p>
         </article>
       </main>
-      <footer>DAEWOO ELECTRONICS SALES &amp; SERVICES (M) SDN BHD</footer>
+      <footer>DAEWOO ELECTRONICS SALES &amp; SERVICES (M) SDN BHD · Developed by <a href="https://github.com/HitboxDevelopment" target="_blank" rel="noopener noreferrer">HitboxDevelopment</a></footer>
     </div>
   );
 }

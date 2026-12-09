@@ -164,8 +164,8 @@ try {
   assert.ok(pw.D1 && pw.D2 && pw.D1 !== pw.D2 && pw.D1.length >= 8, 'random initial passwords returned');
   assert.strictEqual(await login('D1', 'D1'), undefined, 'employee number is not the password');
 
-  const emp = await login('D1', pw.D1); assert.ok(emp, 'employee login with generated password');
-  const emp2 = await login('D2', pw.D2); assert.ok(emp2);
+  let emp = await login('D1', pw.D1); assert.ok(emp, 'employee login with generated password');
+  let emp2 = await login('D2', pw.D2); assert.ok(emp2);
   // lockout is per IP + ID: hammering D2 must not lock D1 out on the same (office) IP
   for (let i = 0; i < 10; i++) await login('d2', 'wrong');
   assert.strictEqual((await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: 'D2', password: pw.D2 }) })).r.status, 429);
@@ -182,6 +182,23 @@ try {
   assert.strictEqual((await call('/api/me', { method: 'POST', body: '{"notice":"old"}' }, emp)).r.status, 409);
   for (const s of [emp, emp2]) assert.strictEqual((await call('/api/me', { method: 'POST', body: JSON.stringify({ notice: NOTICE_VERSION }) }, s)).r.status, 200);
   assert.strictEqual((await call('/api/me', {}, emp)).body.noticeAcked, true);
+  // a password from HR must be replaced before any check-in or leave
+  assert.strictEqual((await punch(emp)).r.status, 403, 'no punch until they set their own password');
+  assert.match((await call('/app', {}, emp)).body, /Set your own password/);
+  const myPw = (sid, current, next) => call('/api/account', { method: 'POST', body: JSON.stringify({ current, next }) }, sid);
+  assert.strictEqual((await myPw(emp, pw.D1, 'short')).r.status, 400);
+  assert.strictEqual((await myPw(emp, pw.D1, 'd1')).r.status, 400);
+  assert.strictEqual((await myPw(emp, 'wrong-current', 'my-own-pw-1')).r.status, 403);
+  assert.strictEqual((await myPw(admin, 'x', 'my-own-pw-1')).r.status, 403, 'employees only');
+  const otherDevice = await login('D1', pw.D1);
+  const ch = await myPw(emp, pw.D1, 'my-own-pw-1');
+  assert.ok(ch.r.status === 200 && ch.sid, 'fresh session for this device');
+  assert.strictEqual((await call('/api/me', {}, otherDevice)).r.status, 401, 'other devices signed out');
+  emp = ch.sid;
+  assert.strictEqual(await login('D1', pw.D1), undefined, 'HR password no longer works');
+  pw.D1 = 'my-own-pw-1';
+  assert.doesNotMatch((await call('/app', {}, emp)).body, /Set your own password/);
+  emp2 = (await myPw(emp2, pw.D2, 'd2-own-password')).sid; pw.D2 = 'd2-own-password';
   const privacy = (await call('/privacy')).body;
   assert.ok(privacy.includes('Selfies: <!-- -->90 days') || privacy.includes('Selfies: 90 days'), 'notice shows the live retention period');
   assert.ok(privacy.includes('lang="ms"'), 'notice is also in Bahasa Malaysia');
@@ -308,7 +325,7 @@ try {
   assert.match(mine, /Checked out \d+ min after checking in/);
   assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
   assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
-  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '6');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '7');
 
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);

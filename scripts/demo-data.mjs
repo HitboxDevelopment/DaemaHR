@@ -35,7 +35,7 @@ const STAFF = [
   ['000110', 'Farah Nadia binti Ismail', 'Sales', { field: true }],
   ['000111', 'Chong Ying Xuan', 'Technical', {}],
   ['000112', 'Mohd Amirul bin Zainal', 'Warehouse', { site: WH, newJoiner: true }],
-  ['000113', 'Kavitha a/p Raman', 'Admin', { joinedToday: true }], // hasn't opened the app yet: no privacy notice, no check-ins
+  ['000113', 'Kavitha a/p Raman', 'Admin', { joinedToday: true }], // hasn't signed in yet: must set a password, then accept the notice
 ];
 const SHOPS = ['Senheng Bukit Tinggi', 'Harvey Norman IOI Mall', 'SenQ Sunway Pyramid', 'Courts Klang', 'Kedai Elektrik Ah Seng',
   'Best Denki Mid Valley', 'Mydin Subang', 'AEON Shah Alam', 'Elektrik Jaya Kapar', 'Tesco Extra Klang'];
@@ -62,8 +62,8 @@ export async function seed(sql, staffPw) {
   const users = [];
   for (const [emp_no, name, department, style] of STAFF) {
     const created = style.joinedToday ? Date.now() - 3600e3 : style.newJoiner ? at(pastWorkDays(8).at(-1), 9 * 60) : at(start, 0);
-    const [{ id }] = await sql`INSERT INTO hr.users (emp_no, name, department, pass, field, created, notice_version, notice_at)
-      VALUES (${emp_no}, ${name}, ${department}, ${hash(staffPw)}, ${!!style.field}, ${created},
+    const [{ id }] = await sql`INSERT INTO hr.users (emp_no, name, department, pass, field, created, must_change_pw, notice_version, notice_at)
+      VALUES (${emp_no}, ${name}, ${department}, ${hash(staffPw)}, ${!!style.field}, ${created}, ${!!style.joinedToday},
               ${style.joinedToday ? null : NOTICE_VERSION}, ${style.joinedToday ? null : created + 3600e3}) RETURNING id`;
     users.push({ id, emp_no, name, department, ...style, created, ua: rnd() < 0.5 ? IPHONE : ANDROID, device: crypto.randomUUID(),
       ip: `175.143.${between(1, 254)}.${between(1, 254)}` });

@@ -12,7 +12,7 @@ export async function currentUser(): Promise<User | null> {
   if (!sid) return null;
   const sql = await db();
   const [u] = await sql<User[]>`
-    SELECT u.id, u.emp_no, u.name, u.department, u.role, u.field FROM hr.sessions s JOIN hr.users u ON u.id = s.user_id
+    SELECT u.id, u.emp_no, u.name, u.department, u.role, u.field, u.must_change_pw FROM hr.sessions s JOIN hr.users u ON u.id = s.user_id
     WHERE s.token = ${sid} AND u.active AND s.created > ${Date.now() - SESSION_MS}`;
   return u ?? null;
 }

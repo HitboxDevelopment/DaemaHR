@@ -39,7 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await sql`UPDATE hr.users SET
       emp_no = ${emp_no ?? u.emp_no}, name = ${name ?? u.name}, department = ${department ?? u.department},
       active = ${typeof active === 'boolean' ? active : u.active}, field = ${typeof field === 'boolean' ? field : u.field}
-      ${password ? sql`, pass = ${hash(password)}` : sql``}
+      ${password ? sql`, pass = ${hash(password)}, must_change_pw = true` : sql``}
       WHERE id = ${u.id}`;
   } catch (e) {
     if ((e as { code?: string }).code === '23505') return bad(`Employee ID "${emp_no}" is already taken`, 409);

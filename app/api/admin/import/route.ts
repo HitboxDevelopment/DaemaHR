@@ -29,7 +29,7 @@ export async function POST(req: Request) {
         updated++;
       } else {
         const password = pw || randomPassword();
-        await tx`INSERT INTO hr.users (emp_no, name, department, pass) VALUES (${no}, ${name}, ${dept}, ${hash(password)})`;
+        await tx`INSERT INTO hr.users (emp_no, name, department, pass, must_change_pw) VALUES (${no}, ${name}, ${dept}, ${hash(password)}, true)`;
         if (!pw) credentials.push({ emp_no: no, name, password });
         created++;
       }

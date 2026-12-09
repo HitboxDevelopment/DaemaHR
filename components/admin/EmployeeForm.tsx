@@ -50,7 +50,7 @@ export function EmployeeForm({ id }: { id?: string }) {
     try {
       const r = await post<{ password: string | null }>(`/api/admin/employees/${id}`, { password: generate ? true : pw });
       setPw('');
-      setMsg({ ok: true, text: 'Password reset. They need to sign in again.', pw: r.password ?? undefined });
+      setMsg({ ok: true, text: 'Password reset. They will be asked to choose their own when they next sign in.', pw: r.password ?? undefined });
     } catch (err) { setMsg({ ok: false, text: (err as Error).message }); }
     setBusy(false);
   }
@@ -79,7 +79,7 @@ export function EmployeeForm({ id }: { id?: string }) {
 
       <main className="wrap emp-form">
         {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">
-          {msg.text}{msg.pw && <> Their password is <b style={{ userSelect: 'all', fontFamily: 'monospace' }}>{msg.pw}</b>. Give it to them now; it can&apos;t be shown again.</>}
+          {msg.text}{msg.pw && <> Their password is <b style={{ userSelect: 'all', fontFamily: 'monospace' }}>{msg.pw}</b>. Give it to them now; it can&apos;t be shown again. They choose their own on first sign-in.</>}
           {msg.newId && <> <a href={`/admin/employee/${msg.newId}/edit`}>Edit</a> · <a href="/admin?tab=emps">Back to employees</a></>}
         </div>}
         {!e ? <p className="muted">Loading…</p> : (

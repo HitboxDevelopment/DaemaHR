@@ -28,7 +28,8 @@ export async function POST(req: Request) {
                           AND (status = 'pending' OR (status = 'approved' AND start_day > ${dayOf(Date.now())})) RETURNING id`;
     return r.length ? Response.json({ ok: true }) : bad('This leave can no longer be cancelled. Ask HR.', 409);
   }
-  const [{ notice_version }] = await sql`SELECT notice_version FROM hr.users WHERE id = ${me.id}`;
+  const [{ notice_version, must_change_pw }] = await sql`SELECT notice_version, must_change_pw FROM hr.users WHERE id = ${me.id}`;
+  if (must_change_pw) return bad('Set your own password first (Account tab)', 403);
   if (notice_version !== NOTICE_VERSION) return bad('Please read and accept the privacy notice on the Attendance tab first', 403);
   const r = await applyLeave(me.id, body);
   return Array.isArray(r) ? bad(...r) : Response.json(r);

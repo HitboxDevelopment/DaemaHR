@@ -7,7 +7,7 @@ import { DEFAULT_RULES, DEFAULT_LEAVE_TYPES, type LeaveType, type PunchType, typ
 export const TZ = process.env.APP_TZ || 'Asia/Kuala_Lumpur';
 
 export type Role = 'admin' | 'employee';
-export type User = { id: number; emp_no: string; name: string; department: string; role: Role; field: boolean };
+export type User = { id: number; emp_no: string; name: string; department: string; role: Role; field: boolean; must_change_pw: boolean };
 export type Punch = {
   id: number; user_id: number; type: PunchType; ts: number; day: string; place?: string | null; note?: string | null;
   lat: number; lng: number; acc: number | null; photo: string | null; ua: string | null; ip: string | null; device: string | null; gps_age: number | null;
@@ -84,6 +84,8 @@ const SCHEMA = `
   ALTER TABLE hr.punches ADD CONSTRAINT punches_type_check CHECK (type IN ('in','out','checkpoint'));
   ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS place text;
   ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS note text;
+  -- v7: password set by HR (new, imported, reset): the employee must choose their own before using the app
+  ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS must_change_pw boolean NOT NULL DEFAULT false;
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.sessions ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.punches ENABLE ROW LEVEL SECURITY;
@@ -92,7 +94,7 @@ const SCHEMA = `
 `;
 
 // Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
-const SCHEMA_VERSION = '6';
+const SCHEMA_VERSION = '7';
 type Q = postgres.Sql | postgres.TransactionSql;
 const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
   ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'

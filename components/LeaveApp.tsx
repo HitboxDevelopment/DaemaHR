@@ -4,8 +4,8 @@ import { Shell } from './Shell';
 import { api, post } from '@/lib/client';
 import { leaveDays, leaveId, type LeaveType, type WorkRules } from '@/lib/hr';
 
-export const EMP_TABS = [{ key: 'att', label: 'Attendance' }, { key: 'leave', label: 'Apply Leave' }];
-export const goTab = (k: string) => { location.href = k === 'leave' ? '/app?tab=leave' : '/app'; };
+export const EMP_TABS = [{ key: 'att', label: 'Attendance' }, { key: 'leave', label: 'Apply Leave' }, { key: 'account', label: 'Account' }];
+export const goTab = (k: string) => { location.href = k === 'att' ? '/app' : `/app?tab=${k}`; };
 
 type Balance = LeaveType & { used: number; pending: number; left: number | null };
 type Leave = { id: number; type: string; start_day: string; end_day: string; half: 'am' | 'pm' | null; days: number; reason: string;

@@ -154,6 +154,7 @@ label.check input{width:18px;min-height:18px;margin-top:3px;flex:none}
 tr.rowlink{cursor:pointer} tr.rowlink:hover td{background:#f7f8f7}
 .card.danger{border-color:#f3c3bf} .card.danger h3{color:var(--red-dk)}
 .btn.danger{background:var(--red-dk);border-color:var(--red-dk);color:#fff} .btn.ghost.danger{background:transparent;color:var(--red-dk)}
+.notice-strip{border-left:4px solid var(--warn);background:#fffaf0}
 .pill.bad{background:#fde8e7;color:#b3261e}
 .leave-card{display:grid;grid-template-columns:1fr auto;gap:10px 14px;border:1px solid var(--line);border-radius:10px;padding:12px}
 .leave-card .leave-act{grid-column:1/-1}

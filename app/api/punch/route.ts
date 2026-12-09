@@ -15,7 +15,8 @@ export async function POST(req: Request) {
   if (img[0] !== 0xff || img[1] !== 0xd8) return bad('Invalid photo');
 
   const sql = await db();
-  const [{ notice_version, field }] = await sql`SELECT notice_version, field FROM hr.users WHERE id = ${me.id}`;
+  const [{ notice_version, field, must_change_pw }] = await sql`SELECT notice_version, field, must_change_pw FROM hr.users WHERE id = ${me.id}`;
+  if (must_change_pw) return bad('Set your own password first (Account tab)', 403);
   if (notice_version !== NOTICE_VERSION) return bad('Please read and accept the privacy notice first (reload the page)', 403); // PDPA s.7: notice before collection
 
   // Checkpoint: field staff log a shop or customer stop during their shift; it doesn't touch check-in/out

@@ -23,6 +23,8 @@ export function Shell({ who, sub, tabs, active, onTab, right, children }: {
         {right}
       </div></nav>
       {children}
+      <footer className="no-print">DAEWOO ELECTRONICS SALES &amp; SERVICES (M) SDN BHD · Developed by{' '}
+        <a href="https://github.com/HitboxDevelopment" target="_blank" rel="noopener noreferrer">HitboxDevelopment</a></footer>
     </>
   );
 }

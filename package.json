@@ -9,7 +9,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --no-warnings --experimental-strip-types test.mjs"
+    "test": "node --no-warnings --experimental-strip-types test.mjs",
+    "demo": "node --no-warnings --experimental-strip-types scripts/demo.mjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

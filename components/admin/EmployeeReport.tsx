@@ -7,7 +7,7 @@ import { range } from './ExportPanel';
 import { SitePill, FlagList } from './PunchBits';
 import { SiteMap } from './SiteMap';
 import { api, fmtTime } from '@/lib/client';
-import { leaveId, checkinId, deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
+import { PUNCH_LABEL, leaveId, checkinId, deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
 import type { Punch, Summary } from './types';
 
 type Report = {
@@ -122,17 +122,19 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
           <article key={p.id} id={`p${p.id}`} className={`card punch-card ${p.flags.length ? 'flagged' : ''}`}>
             {(i === 0 || punches[i - 1].day !== p.day) && <span id={`d${p.day}`} />}
             <header>
-              <span className={`pill ${p.type}`}>{p.type === 'in' ? 'Check in' : 'Check out'}</span>
+              <span className={`pill ${p.type}`}>{PUNCH_LABEL[p.type]}</span>
               <b>{fmtTime(p.ts)}</b><span className="muted">{fmtDay(p.day)}</span>
+              {p.place && <b>📍 {p.place}</b>}
               <span className="muted small mono">{checkinId(p.id)}</span>
               <SitePill site={p.site} />
             </header>
             <FlagList flags={p.flags} />
+            {p.note && <p className="small" style={{ margin: '0 0 10px' }}>“{p.note}”</p>}
             <div className="punch-media">
               {p.photo_url
                 ? <img src={p.photo_url} alt={`Selfie at ${fmtTime(p.ts)}`} onClick={() => setZoom(p.photo_url!)} />
                 : <div className="nophoto muted small">Photo deleted after the retention period</div>}
-              <SiteMap sites={r!.sites} point={p} label={`Map of the ${p.type === 'in' ? 'check-in' : 'check-out'} at ${fmtTime(p.ts)} with work sites`} />
+              <SiteMap sites={r!.sites} point={p} label={`Map of the ${PUNCH_LABEL[p.type].toLowerCase()} at ${fmtTime(p.ts)} with work sites`} />
             </div>
             <dl className="facts">
               <dt>Location</dt><dd><a href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noopener noreferrer">{p.lat.toFixed(6)}, {p.lng.toFixed(6)}</a></dd>

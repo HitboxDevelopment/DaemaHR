@@ -15,12 +15,14 @@ export async function withPhotoUrls<T extends { photo: string | null }>(punches:
 export async function annotate<T extends Punch>(punches: T[]) {
   const sql = await db();
   const devices = [...new Set(punches.flatMap(p => p.device ?? []))];
-  const [sites, shared] = await Promise.all([
+  const users = [...new Set(punches.map(p => p.user_id))];
+  const [sites, shared, field] = await Promise.all([
     getSites(),
     devices.length ? sql<{ device: string; users: { id: number; name: string }[] }[]>`
       SELECT p.device, json_agg(DISTINCT jsonb_build_object('id', u.id, 'name', u.name)) users
       FROM hr.punches p JOIN hr.users u ON u.id = p.user_id
       WHERE p.device = ANY(${devices}) GROUP BY p.device HAVING COUNT(DISTINCT p.user_id) > 1` : [],
+    users.length ? sql<{ id: number }[]>`SELECT id FROM hr.users WHERE field AND id = ANY(${users})` : [],
   ]);
-  return auditPunches(punches, sites, Object.fromEntries(shared.map(s => [s.device, s.users])));
+  return auditPunches(punches, sites, Object.fromEntries(shared.map(s => [s.device, s.users])), new Set(field.map(f => f.id)));
 }

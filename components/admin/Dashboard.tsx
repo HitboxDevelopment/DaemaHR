@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmtTime, isoDay } from '@/lib/client';
 import type { Emp, Stats } from './types';
-import { checkinId } from '@/lib/hr';
+import { checkinId, PUNCH_LABEL } from '@/lib/hr';
+import { AlertsCard } from './AlertsCard';
+import type { Alert } from '@/app/api/admin/alerts/route';
 
 import { SitePill, FlagBadge } from './PunchBits';
 
@@ -16,9 +18,10 @@ export function Dashboard() {
   const [emps, setEmps] = useState<Emp[]>([]);
   const [zoom, setZoom] = useState('');
   const [err, setErr] = useState('');
+  const [alerts, setAlerts] = useState<Alert[] | null>(null);
 
-  const load = useCallback(() => Promise.all([api<Stats>('/api/admin/stats?day=' + day), api<Emp[]>('/api/admin/employees')])
-    .then(([s, e]) => { setD(s); setEmps(e); setErr(''); }).catch(e => setErr(e.message)), [day]);
+  const load = useCallback(() => Promise.all([api<Stats>('/api/admin/stats?day=' + day), api<Emp[]>('/api/admin/employees'), api<Alert[]>('/api/admin/alerts')])
+    .then(([s, e, a]) => { setD(s); setEmps(e); setAlerts(a); setErr(''); }).catch(e => setErr(e.message)), [day]);
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
 
   const here = new Set(d?.summary.map(s => s.emp_no));
@@ -35,6 +38,7 @@ export function Dashboard() {
         <button className="btn ghost sm" onClick={load}>Refresh</button>
       </div>
       {err && <div className="msg show err">{err}</div>}
+      <AlertsCard alerts={alerts} />
 
       <div className="grid stats">
         {[['Employees', d?.total], ['Present', d?.present], ['On duty now', d?.onDuty], ['Hours logged', d?.hours]].map(([l, n]) => (
@@ -74,7 +78,7 @@ export function Dashboard() {
             <td>{p.photo_url && <img className="thumb" loading="lazy" src={p.photo_url} alt={`Selfie of ${p.name}`}
               onClick={() => setZoom(p.photo_url!)} />}</td>
             <td><Name id={p.user_id} day={p.day} name={p.name} no={p.emp_no} /></td>
-            <td><span className={`pill ${p.type}`}>{p.type === 'in' ? 'Check in' : 'Check out'}</span></td>
+            <td><span className={`pill ${p.type}`}>{PUNCH_LABEL[p.type]}</span>{p.place && <><br /><span className="small">📍 {p.place}</span></>}</td>
             <td>{fmtTime(p.ts)}<br /><span className="muted small mono">{checkinId(p.id)}</span></td>
             <td><a href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noopener noreferrer">
               {p.lat.toFixed(4)}, {p.lng.toFixed(4)}</a>{p.acc != null && <span className="muted small"> ±{Math.round(p.acc)}m</span>}</td>

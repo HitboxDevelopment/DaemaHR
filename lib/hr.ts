@@ -1,6 +1,7 @@
 // Pure HR helpers (no DB) — imported by routes and by test.mjs.
 
-export type PunchLike = { user_id: number; day: string; type: 'in' | 'out'; ts: number; emp_no?: string; name?: string; department?: string };
+export type PunchType = 'in' | 'out' | 'checkpoint';
+export type PunchLike = { user_id: number; day: string; type: PunchType; ts: number; emp_no?: string; name?: string; department?: string };
 export type DaySummary = {
   user_id: number; emp_no?: string; name?: string; department?: string; day: string;
   first_in: number | null; last_out: number | null; hours: number; punches: number; open: number | null; status: string;
@@ -34,6 +35,7 @@ export const toCSV = (rows: unknown[][]) => '﻿' + rows.map(r => r.map(csvCell)
 export function summarize(punches: PunchLike[]): DaySummary[] {
   const map = new Map<string, Omit<DaySummary, 'hours' | 'status'> & { ms: number }>();
   for (const p of punches) {
+    if (p.type === 'checkpoint') continue; // checkpoints are logged during a shift; they don't open or close one
     const k = p.user_id + '|' + p.day;
     let s = map.get(k);
     if (!s) map.set(k, s = { user_id: p.user_id, emp_no: p.emp_no, name: p.name, department: p.department, day: p.day, first_in: null, last_out: null, ms: 0, open: null, punches: 0 });
@@ -108,11 +110,13 @@ const mins = (ms: number) => Math.round(ms / 60000);
  * and all phone-reported values (accuracy, fix age, device id) could be faked by a determined user.
  * `punches` must be sorted by ts; `sharedDevices` maps a device id to every employee who has used it.
  */
-export function auditPunches<T extends AuditPunch>(punches: T[], sites: Site[], sharedDevices: Record<string, { id: number; name: string }[]> = {}) {
-  const last = new Map<number, T>();
+export function auditPunches<T extends AuditPunch>(punches: T[], sites: Site[], sharedDevices: Record<string, { id: number; name: string }[]> = {},
+  fieldStaff: Set<number> = new Set()) {
+  const last = new Map<number, T>(), lastShift = new Map<number, T>();
   return punches.map(p => {
     const flags: Flag[] = [];
-    const site = sites.length ? matchSite(p.lat, p.lng, sites) : null;
+    // field staff work away from the office: no site match, so no off-site flag
+    const site = sites.length && !fieldStaff.has(p.user_id) && p.type !== 'checkpoint' ? matchSite(p.lat, p.lng, sites) : null;
     if (p.acc == null) flags.push({ code: 'gps', text: 'No GPS accuracy reported' });
     else if (p.acc > 100) flags.push({ code: 'gps', text: `Weak GPS (±${fmtDist(p.acc)})` });
     else if (p.acc < 1) flags.push({ code: 'fake', text: 'GPS suspiciously exact (±0 m), possible fake-location app' });
@@ -126,12 +130,17 @@ export function auditPunches<T extends AuditPunch>(punches: T[], sites: Site[], 
     if (prev) {
       const d = distanceM(prev.lat, prev.lng, p.lat, p.lng), dt = p.ts - prev.ts;
       if (d > 1000 && d / Math.max(dt / 1000, 1) > 55) flags.push({ code: 'travel', text: `Moved ${fmtDist(d)} in ${Math.max(mins(dt), 1)} min since the previous punch` });
-      if (p.type === 'out' && prev.type === 'in' && p.day === prev.day) {
+    }
+    const open = lastShift.get(p.user_id);
+    if (prev && open) {
+      const dt = p.ts - open.ts;
+      if (p.type === 'out' && open.type === 'in' && p.day === open.day) {
         if (dt < 5 * 60e3) flags.push({ code: 'short', text: `Checked out ${mins(dt)} min after checking in` });
         else if (dt > 14 * 3600e3) flags.push({ code: 'long', text: `Shift of ${(dt / 3600e3).toFixed(1)} h` });
       }
     }
     last.set(p.user_id, p);
+    if (p.type !== 'checkpoint') lastShift.set(p.user_id, p);
     return { ...p, site, flags };
   });
 }
@@ -156,17 +165,27 @@ export const parseCheckinId = (q: string) => { const m = /^(?:chk-?)?0*(\d{1,15}
 // --- working hours and the "Attendance Transactions" report ---
 
 export type Holiday = { date: string; name: string };
-/** start: "HH:MM" work start (for Late); breakMin: unpaid break deducted from Actual; workDays: 0=Sun … 6=Sat. */
-export type WorkRules = { start: string; breakMin: number; workDays: number[]; holidays: Holiday[] };
-export const DEFAULT_RULES: WorkRules = { start: '08:30', breakMin: 0, workDays: [1, 2, 3, 4, 5], holidays: [] };
+/**
+ * start / end: "HH:MM" shift (in before start or it's Late; out after end counts as OT); breakMin: unpaid break deducted
+ * from Actual; otAfter: OT shorter than this many minutes isn't counted; workDays: 0=Sun … 6=Sat.
+ */
+export type WorkRules = { start: string; end: string; breakMin: number; otAfter: number; workDays: number[]; holidays: Holiday[] };
+export const DEFAULT_RULES: WorkRules = { start: '08:30', end: '17:30', breakMin: 0, otAfter: 0, workDays: [1, 2, 3, 4, 5], holidays: [] };
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
 
 /** Validate admin-entered working-hours rules; returns an error message or the cleaned rules. */
 export function cleanWorkRules(x: any): WorkRules | string {
   const start = String(x?.start ?? '');
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return 'Work start must be a time like 08:30';
+  if (!HHMM.test(start)) return 'Work start must be a time like 08:30';
+  const end = String(x?.end ?? '');
+  if (!HHMM.test(end)) return 'Work end must be a time like 17:30';
+  // shortcut: day shifts only; a shift past midnight would need the punch "day" to follow the shift instead of the date
+  if (end <= start) return 'Work must end after it starts, on the same day';
   const breakMin = Number(x?.breakMin);
   if (!Number.isInteger(breakMin) || breakMin < 0 || breakMin > 240) return 'Break must be 0–240 minutes';
+  const otAfter = Number(x?.otAfter ?? 0);
+  if (!Number.isInteger(otAfter) || otAfter < 0 || otAfter > 240) return 'Minimum OT must be 0–240 minutes';
   const workDays = [...new Set<number>((Array.isArray(x?.workDays) ? x.workDays : []).map(Number))].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
   if (!workDays.length) return 'Pick at least one working day';
   if (!Array.isArray(x?.holidays) || x.holidays.length > 100) return 'Up to 100 holidays';
@@ -176,16 +195,16 @@ export function cleanWorkRules(x: any): WorkRules | string {
     holidays.push({ date: h.date, name: String(h?.name ?? '').trim().slice(0, 60) || 'Public holiday' });
   }
   holidays.sort((a, b) => a.date.localeCompare(b.date));
-  return { start, breakMin, workDays, holidays };
+  return { start, end, breakMin, otAfter, workDays, holidays };
 }
 
 export type TxEmployee = { id: number; emp_no: string; name: string; department: string; created: number | null };
 export type TxRow = {
   date: string; status: 'Present' | 'IN' | 'Absent'; first_in: number | null; last_out: number | null;
-  durationMin: number | null; breakMin: number | null; actualMin: number | null; lateHours: number; remark: string;
+  durationMin: number | null; breakMin: number | null; actualMin: number | null; lateHours: number; otMin: number; remark: string;
   leave: number; // days of approved leave on this date: 0, 0.5 or 1
 };
-export type TxGroup = { employee: TxEmployee; rows: TxRow[]; total: { present: number; absent: number; leave: number; actualMin: number; lateHours: number } };
+export type TxGroup = { employee: TxEmployee; rows: TxRow[]; total: { present: number; absent: number; leave: number; actualMin: number; lateHours: number; otMin: number } };
 
 /** "HH:MM" from minutes, e.g. 589 → "09:49". */
 export const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
@@ -208,7 +227,11 @@ export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[],
   const days: string[] = [];
   for (let t = Date.parse(from + 'T00:00Z'); t <= Date.parse(to + 'T00:00Z'); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
   const sums = new Map(summarize(punches).map(s => [s.user_id + '|' + s.day, s]));
-  const [sh, sm] = rules.start.split(':').map(Number);
+  const stops = new Map<string, number>(); // checkpoints per employee per day, for field staff
+  for (const p of punches) if (p.type === 'checkpoint') stops.set(p.user_id + '|' + p.day, (stops.get(p.user_id + '|' + p.day) ?? 0) + 1);
+  const withStops = (remark: string, n = 0) => [remark, n && `${n} checkpoint${n > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const toMin = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  const startMin = toMin(rules.start), endMin = toMin(rules.end);
 
   return emps.map(employee => {
     const since = employee.created ? dayOfDate(employee.created, tz) : from;
@@ -220,18 +243,22 @@ export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[],
         const l = workDay ? onLeave(employee.id, date) : undefined;
         // today is not over yet: no Absent until tomorrow, unless it's approved leave
         if (workDay && (l || date < today) && date >= since) {
-          rows.push({ date, status: 'Absent', first_in: null, last_out: null, durationMin: null, breakMin: null, actualMin: null, lateHours: 0, remark: l ? leaveRemark(l) : '', leave: l ? (l.half ? 0.5 : 1) : 0 });
+          rows.push({ date, status: 'Absent', first_in: null, last_out: null, durationMin: null, breakMin: null, actualMin: null, lateHours: 0, otMin: 0, remark: l ? leaveRemark(l) : '', leave: l ? (l.half ? 0.5 : 1) : 0 });
         }
         continue;
       }
       const done = s.open == null && s.first_in != null && s.last_out != null;
       const durationMin = done ? Math.floor((s.last_out! - s.first_in!) / 60000) : null;
       const brk = done && rules.breakMin ? Math.min(rules.breakMin, durationMin!) : null;
-      const late = s.first_in != null && workDay ? Math.max(0, minutesOfDay(s.first_in, tz) - (sh * 60 + sm)) : 0;
+      const late = s.first_in != null && workDay ? Math.max(0, minutesOfDay(s.first_in, tz) - startMin) : 0;
+      const actualMin = durationMin == null ? null : durationMin - (brk ?? 0);
+      // OT: on a working day, time after the shift ends; on a rest day or holiday, all of it
+      const ot = !done ? 0 : workDay ? Math.max(0, minutesOfDay(s.last_out!, tz) - endMin) : actualMin!;
+      const otMin = ot >= Math.max(rules.otAfter, 1) ? ot : 0;
       rows.push({
         date, status: done ? 'Present' : 'IN', first_in: s.first_in, last_out: done ? s.last_out : null,
-        durationMin, breakMin: brk, actualMin: durationMin == null ? null : durationMin - (brk ?? 0), lateHours: +(late / 60).toFixed(2),
-        ...(l => ({ remark: holiday.get(date) ?? (l ? leaveRemark(l) : workDay ? '' : 'Rest day'), leave: l ? (l.half ? 0.5 : 1) : 0 }))(workDay ? onLeave(employee.id, date) : undefined),
+        durationMin, breakMin: brk, actualMin, lateHours: +(late / 60).toFixed(2), otMin,
+        ...(l => ({ remark: withStops(holiday.get(date) ?? (l ? leaveRemark(l) : workDay ? '' : 'Rest day'), stops.get(employee.id + '|' + date)), leave: l ? (l.half ? 0.5 : 1) : 0 }))(workDay ? onLeave(employee.id, date) : undefined),
       });
     }
     rows.reverse();
@@ -240,7 +267,7 @@ export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[],
       total: {
         present: rows.filter(r => r.status !== 'Absent').length, absent: rows.filter(r => r.status === 'Absent' && !r.leave).length,
         leave: rows.reduce((a, r) => a + r.leave, 0),
-        actualMin: rows.reduce((a, r) => a + (r.actualMin ?? 0), 0), lateHours: +rows.reduce((a, r) => a + r.lateHours, 0).toFixed(2),
+        actualMin: rows.reduce((a, r) => a + (r.actualMin ?? 0), 0), lateHours: +rows.reduce((a, r) => a + r.lateHours, 0).toFixed(2), otMin: rows.reduce((a, r) => a + r.otMin, 0),
       },
     };
   });
@@ -291,3 +318,5 @@ export function leaveDays(from: string, to: string, half: 'am' | 'pm' | null, ru
   }
   return half && from === to ? n / 2 : n;
 }
+
+export const PUNCH_LABEL: Record<PunchType, string> = { in: 'Check in', out: 'Check out', checkpoint: 'Checkpoint' };

@@ -2,14 +2,14 @@ import 'server-only';
 import crypto from 'node:crypto';
 import postgres from 'postgres';
 import { ensureBucket } from './storage';
-import { DEFAULT_RULES, DEFAULT_LEAVE_TYPES, type LeaveType, type Site, type WorkRules } from './hr';
+import { DEFAULT_RULES, DEFAULT_LEAVE_TYPES, type LeaveType, type PunchType, type Site, type WorkRules } from './hr';
 
 export const TZ = process.env.APP_TZ || 'Asia/Kuala_Lumpur';
 
 export type Role = 'admin' | 'employee';
-export type User = { id: number; emp_no: string; name: string; department: string; role: Role };
+export type User = { id: number; emp_no: string; name: string; department: string; role: Role; field: boolean };
 export type Punch = {
-  id: number; user_id: number; type: 'in' | 'out'; ts: number; day: string;
+  id: number; user_id: number; type: PunchType; ts: number; day: string; place?: string | null; note?: string | null;
   lat: number; lng: number; acc: number | null; photo: string | null; ua: string | null; ip: string | null; device: string | null; gps_age: number | null;
   emp_no: string; name: string; department: string;
 };
@@ -78,6 +78,12 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS leaves_pending ON hr.leaves(created) WHERE status = 'pending';
   CREATE INDEX IF NOT EXISTS leaves_decided_by ON hr.leaves(decided_by);
   ALTER TABLE hr.leaves ENABLE ROW LEVEL SECURITY;
+  -- v6: field staff (sales etc.) log checkpoints (shops, customers) between check-in and check-out; they don't count as hours
+  ALTER TABLE hr.users ADD COLUMN IF NOT EXISTS field boolean NOT NULL DEFAULT false;
+  ALTER TABLE hr.punches DROP CONSTRAINT IF EXISTS punches_type_check;
+  ALTER TABLE hr.punches ADD CONSTRAINT punches_type_check CHECK (type IN ('in','out','checkpoint'));
+  ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS place text;
+  ALTER TABLE hr.punches ADD COLUMN IF NOT EXISTS note text;
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.sessions ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.punches ENABLE ROW LEVEL SECURITY;
@@ -86,7 +92,7 @@ const SCHEMA = `
 `;
 
 // Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
-const SCHEMA_VERSION = '5';
+const SCHEMA_VERSION = '6';
 type Q = postgres.Sql | postgres.TransactionSql;
 const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
   ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'
@@ -150,7 +156,7 @@ const MAX_SHIFT_MS = 16 * 3600e3;
 export async function currentShift(userId: number, now = Date.now()) {
   const sql = await db();
   const [last] = await sql<{ type: string; ts: number; day: string }[]>`
-    SELECT type, ts, day FROM hr.punches WHERE user_id = ${userId} ORDER BY ts DESC LIMIT 1`;
+    SELECT type, ts, day FROM hr.punches WHERE user_id = ${userId} AND type <> 'checkpoint' ORDER BY ts DESC LIMIT 1`;
   const open = last?.type === 'in' && now - last.ts < MAX_SHIFT_MS;
   return { open, day: open ? last.day : dayOf(now), last };
 }

@@ -1,6 +1,6 @@
 import { db, timeOf } from '@/lib/db';
 import { apiUser } from '@/lib/auth';
-import { checkinId, parseCheckinId, leaveId, parseLeaveId } from '@/lib/hr';
+import { checkinId, parseCheckinId, leaveId, parseLeaveId, PUNCH_LABEL, type PunchType } from '@/lib/hr';
 
 export type Hit = { kind: 'employee' | 'checkin' | 'month' | 'leave'; title: string; sub: string; href: string };
 
@@ -23,8 +23,8 @@ export async function GET(req: Request) {
     sql`SELECT id, emp_no, name, department, active FROM hr.users
         WHERE role = 'employee' AND (name ILIKE ${like} OR emp_no ILIKE ${like} OR department ILIKE ${like})
         ORDER BY active DESC, name LIMIT 10`,
-    sql`SELECT p.id, p.user_id, p.type, p.ts, p.day, u.name, u.emp_no FROM hr.punches p JOIN hr.users u ON u.id = p.user_id
-        WHERE ${id != null ? sql`p.id = ${id} OR` : sql``} ${date ? sql`p.day = ${date} OR` : sql``} p.ip = ${q} OR p.device = ${q}
+    sql`SELECT p.id, p.user_id, p.type, p.ts, p.day, p.place, u.name, u.emp_no FROM hr.punches p JOIN hr.users u ON u.id = p.user_id
+        WHERE ${id != null ? sql`p.id = ${id} OR` : sql``} ${date ? sql`p.day = ${date} OR` : sql``} p.ip = ${q} OR p.device = ${q} OR p.place ILIKE ${like}
         ORDER BY p.ts DESC LIMIT 30`,
     lv != null ? sql`SELECT l.id, l.type, l.start_day, l.end_day, l.status, u.name, u.emp_no FROM hr.leaves l JOIN hr.users u ON u.id = l.user_id WHERE l.id = ${lv}` : [],
   ]);
@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     href: `/admin?tab=leave&status=all#lv${l.id}`,
   });
   for (const p of punches) hits.push({
-    kind: 'checkin', title: `${checkinId(p.id)} · ${p.type === 'in' ? 'Check in' : 'Check out'} · ${p.name}`,
+    kind: 'checkin', title: `${checkinId(p.id)} · ${PUNCH_LABEL[p.type as PunchType]}${p.place ? ` at ${p.place}` : ''} · ${p.name}`,
     sub: `${p.emp_no} · ${p.day} ${timeOf(p.ts)}`, href: `/admin/employee/${p.user_id}?from=${p.day}&to=${p.day}#p${p.id}`,
   });
   for (const e of emps) hits.push({

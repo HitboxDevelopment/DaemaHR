@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
 import { EMP_TABS, goTab } from './LeaveApp';
 import { api, post, fmtTime, signOut } from '@/lib/client';
-import { checkinId, fmtDist, NOTICE_VERSION, type SiteMatch } from '@/lib/hr';
+import { checkinId, fmtDist, NOTICE_VERSION, type PunchType, type SiteMatch } from '@/lib/hr';
 
-type User = { name: string; emp_no: string; department: string };
-type P = { id: number; type: 'in' | 'out'; ts: number };
+type User = { name: string; emp_no: string; department: string; field?: boolean };
+type P = { id: number; type: PunchType; ts: number; place?: string | null };
+const LABEL = { in: 'In', out: 'Out', checkpoint: 'Checkpoint' };
 type Geo = { latitude: number; longitude: number; accuracy: number; at: number };
 const WEAK_GPS_M = 100;
 const ASKED_KEY = 'daema-sensors'; // set once this phone has been through the notice, so the OS prompts aren't sprung on anyone
@@ -40,7 +41,8 @@ export function Attendance({ user }: { user: User }) {
   const [shot, setShot] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const [done, setDone] = useState<{ checkinId: string; type: 'in' | 'out'; ts: number; photo: string; site: SiteMatch | null } | null>(null);
+  const [done, setDone] = useState<{ checkinId: string; type: PunchType; ts: number; photo: string; site: SiteMatch | null; place?: string | null } | null>(null);
+  const [cp, setCp] = useState<{ place: string; note: string } | null>(null); // checkpoint form, field staff only
   const [gate, setGate] = useState<'notice' | 'device' | null>(null);
   const [wait, setWait] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
@@ -109,15 +111,16 @@ export function Attendance({ user }: { user: User }) {
     f.click();
   });
 
-  async function punch() {
+  async function punch(checkpoint?: { place: string; note: string }) {
     if (!geo) return;
-    if (geo.accuracy > WEAK_GPS_M && !confirm(`Your location is only accurate to about ${fmtDist(geo.accuracy)}, so HR may see this check-in in the wrong place.\n\nFor a better fix, use your phone outdoors or near a window. Check in anyway?`)) return;
+    if (geo.accuracy > WEAK_GPS_M && !confirm(`Your location is only accurate to about ${fmtDist(geo.accuracy)}, so HR may see this ${checkpoint ? 'checkpoint' : 'check-in'} in the wrong place.\n\nFor a better fix, use your phone outdoors or near a window. Check in anyway?`)) return;
     setBusy(true); setMsg(null);
     try {
       const v = video.current;
       const photo = camOk && v?.videoWidth ? toJpeg(v, v.videoWidth, v.videoHeight, user.name) : await fromPicker();
       setShot(photo);
-      const r = await post<P & { checkinId: string; site: SiteMatch | null }>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo, device: deviceId(), gpsAge: Date.now() - geo.at });
+      const r = await post<P & { checkinId: string; site: SiteMatch | null }>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo, device: deviceId(), gpsAge: Date.now() - geo.at, checkpoint });
+      setCp(null);
       setDone({ ...r, photo }); // full-screen confirmation covers the button, so a second tap can't undo this one
       navigator.vibrate?.([60, 40, 60]);
       await load();
@@ -126,7 +129,7 @@ export function Attendance({ user }: { user: User }) {
     setShot('');
   }
 
-  const last = today.at(-1);
+  const last = today.filter(p => p.type !== 'checkpoint').at(-1); // checkpoints don't change checked-in / out
   const next = last?.type === 'in' ? 'out' : 'in';
 
   return (
@@ -159,9 +162,12 @@ export function Attendance({ user }: { user: User }) {
               : `Location ready (±${Math.round(geo.accuracy)} m)`)}</span>
           </div>
           {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</div>}
-          <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={!geo || busy || !!gate} onClick={punch}>
-            {busy ? 'Saving…' : next === 'in' ? 'Check In' : 'Check Out'}
+          <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={!geo || busy || !!gate} onClick={() => punch()}>
+            {busy && !cp ? 'Saving…' : next === 'in' ? 'Check In' : 'Check Out'}
           </button>
+          {user.field && (next === 'out'
+            ? <button className="btn block ghost checkpoint" disabled={!geo || busy || !!gate} onClick={() => setCp({ place: '', note: '' })}>📍 Checkpoint</button>
+            : <p className="muted small" style={{ textAlign: 'center', margin: '8px 0 0' }}>Check in to start logging checkpoints at shops and customers.</p>)}
           <p className="muted small" style={{ textAlign: 'center', margin: '8px 0 0' }}>
             A selfie and your GPS location are recorded with each check-in and check-out. <a href="/privacy" target="_blank">Privacy notice</a>
           </p>
@@ -171,11 +177,27 @@ export function Attendance({ user }: { user: User }) {
           <h3>Today</h3>
           <ul className="log">
             {today.length ? today.map(p => (
-              <li key={p.id}><span className={`pill ${p.type}`}>{p.type === 'in' ? 'In' : 'Out'}</span><span className="muted small mono">{checkinId(p.id)}</span><b>{fmtTime(p.ts)}</b></li>
+              <li key={p.id}><span className={`pill ${p.type}`}>{LABEL[p.type]}</span>
+                <span className="muted small">{p.place && <>{p.place}<br /></>}<span className="mono">{checkinId(p.id)}</span></span><b>{fmtTime(p.ts)}</b></li>
             )) : <li className="muted">No records yet</li>}
           </ul>
         </div>
       </main>
+      {cp && !done && (
+        <div className="success" role="dialog" aria-modal="true" aria-labelledby="cp-title">
+          <form className="success-card notice" onSubmit={e => { e.preventDefault(); punch({ place: cp.place.trim(), note: cp.note.trim() }); }}>
+            <h2 id="cp-title">📍 Checkpoint</h2>
+            <p className="muted small">Your selfie and location are saved with the place name.</p>
+            <div className="field"><label htmlFor="cp-place">Shop or customer</label>
+              <input id="cp-place" required maxLength={80} autoFocus value={cp.place} onChange={e => setCp({ ...cp, place: e.target.value })} placeholder="e.g. Senheng Bukit Tinggi" /></div>
+            <div className="field"><label htmlFor="cp-note">Note <span className="muted">(optional)</span></label>
+              <textarea id="cp-note" rows={2} maxLength={300} value={cp.note} onChange={e => setCp({ ...cp, note: e.target.value })} placeholder="e.g. Delivered brochures, met the manager" /></div>
+            {msg && <div className="msg show err" role="alert">{msg.text}</div>}
+            <button className="btn block punch" disabled={busy || !cp.place.trim()}>{busy ? 'Saving…' : 'Take selfie & log'}</button>
+            <button type="button" className="linkbtn" style={{ display: 'block', margin: '10px auto 0' }} onClick={() => { setCp(null); setMsg(null); }}>Cancel</button>
+          </form>
+        </div>
+      )}
       {gate && (
         <div className="success" role="dialog" aria-modal="true" aria-labelledby="gate-title">
           <div className="success-card notice">
@@ -211,7 +233,8 @@ export function Attendance({ user }: { user: User }) {
         <div className="success" role="dialog" aria-modal="true" aria-labelledby="done-title">
           <div className="success-card">
             <div className={`tick ${done.type}`} aria-hidden="true">✓</div>
-            <h2 id="done-title">{done.type === 'in' ? 'Checked in' : 'Checked out'}</h2>
+            <h2 id="done-title">{done.type === 'in' ? 'Checked in' : done.type === 'out' ? 'Checked out' : 'Checkpoint logged'}</h2>
+            {done.place && <p style={{ margin: '2px 0' }}><b>{done.place}</b></p>}
             <div className="clock">{fmtTime(done.ts)}</div>
             <p className="muted small">{new Date(done.ts).toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
             <img src={done.photo} alt="Your check-in selfie" />
@@ -220,7 +243,7 @@ export function Attendance({ user }: { user: User }) {
               ? <p><span className="pill in">At {done.site.name}</span></p>
               : <p><span className="pill warn">{fmtDist(done.site.distance)} from {done.site.name}</span><br />
                   <span className="small muted">You're outside the work area, so HR will see this as off-site.</span></p>)}
-            <p>{done.type === 'in' ? 'Have a great day!' : 'Thanks, see you next time!'}</p>
+            <p>{done.type === 'in' ? 'Have a great day!' : done.type === 'out' ? 'Thanks, see you next time!' : 'On to the next one!'}</p>
             <button className="btn block punch" autoFocus onClick={() => setDone(null)}>Done</button>
           </div>
         </div>

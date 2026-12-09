@@ -58,7 +58,7 @@ export function TransactionsReport(init: { month?: string; emp?: string; dept?: 
             <a className="btn ghost" href={`/api/admin/export?kind=tx&${qs}`}>Download CSV</a>
           </div>
           {d && <p className="muted small" style={{ marginTop: 10 }}>
-            Work starts {d.rules.start}{d.rules.breakMin ? `, ${d.rules.breakMin} min break` : ''}; {d.rules.holidays.filter(h => h.date >= d.from && h.date <= d.to).length} holiday(s) this month.
+            Work {d.rules.start}–{d.rules.end}{d.rules.breakMin ? `, ${d.rules.breakMin} min break` : ''}; {d.rules.holidays.filter(h => h.date >= d.from && h.date <= d.to).length} holiday(s) this month.
             Change these under <a href="/admin?tab=set">Settings → Working hours</a>. Approved leave shows in Remark (AL, MC…).</p>}
         </div>
         {err && <div className="msg show err">{err}</div>}
@@ -75,21 +75,21 @@ export function TransactionsReport(init: { month?: string; emp?: string; dept?: 
             </dl>
             <div className="table"><table className="tx">
               <thead><tr><th>Date</th><th>ID</th><th>Name</th><th>Status</th><th>First Check In</th><th>Last Check Out</th>
-                <th>Duration</th><th>Break</th><th>Actual</th><th>Late (Hours)</th><th>Remark</th></tr></thead>
+                <th>Duration</th><th>Break</th><th>Actual</th><th>Late (Hours)</th><th>OT (Mins)</th><th>Remark</th></tr></thead>
               <tbody>
                 {g.rows.map(r => (
                   <tr key={r.date} className={r.status === 'Absent' ? 'absent' : ''}>
                     <td>{r.date}</td><td>{g.employee.emp_no}</td><td>{g.employee.name.toUpperCase()}</td><td>{r.status}</td>
                     <td>{clock(r.first_in)}</td><td>{clock(r.last_out)}</td><td>{dur(r.durationMin)}</td><td>{dur(r.breakMin)}</td>
-                    <td>{dur(r.actualMin)}</td><td className={r.lateHours ? 'late' : ''}>{r.lateHours.toFixed(2)}</td><td>{r.remark}</td>
+                    <td>{dur(r.actualMin)}</td><td className={r.lateHours ? 'late' : ''}>{r.lateHours.toFixed(2)}</td><td className={r.otMin ? 'ot' : ''}>{r.otMin}</td><td>{r.remark}</td>
                   </tr>
                 ))}
-                {!g.rows.length && <tr><td colSpan={11} className="muted">No working days in this range yet</td></tr>}
+                {!g.rows.length && <tr><td colSpan={12} className="muted">No working days in this range yet</td></tr>}
               </tbody>
               <tfoot><tr>
                 <td colSpan={3}><b>Grand Total</b> · {g.employee.name.toUpperCase()}</td>
                 <td>{g.total.present} present{g.total.absent ? `, ${g.total.absent} absent` : ''}{g.total.leave ? `, ${g.total.leave} leave` : ''}</td>
-                <td colSpan={4} /><td><b>{hhmm(g.total.actualMin)}</b></td><td><b>{g.total.lateHours.toFixed(2)}</b></td><td />
+                <td colSpan={4} /><td><b>{hhmm(g.total.actualMin)}</b></td><td><b>{g.total.lateHours.toFixed(2)}</b></td><td><b>{g.total.otMin}</b></td><td />
               </tr></tfoot>
             </table></div>
           </section>

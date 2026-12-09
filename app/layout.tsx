@@ -17,7 +17,10 @@ export const viewport: Viewport = { themeColor: '#ee2e24', width: 'device-width'
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={openSans.variable}>
-      <body>{children}</body>
+      <body>
+        {process.env.DEMO === '1' && <div className="demo-strip" role="note">Demo version · sample data only · nothing here is real</div>}
+        {children}
+      </body>
     </html>
   );
 }

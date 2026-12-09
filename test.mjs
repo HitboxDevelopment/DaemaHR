@@ -17,6 +17,8 @@ const s = summarize([
   { user_id: 2, day: 'd', type: 'in', ts: 0 }]);
 assert.strictEqual(s[0].hours, 2.5);
 assert.strictEqual(s[1].status, 'Not checked out');
+assert.deepStrictEqual(summarize([{ user_id: 1, day: 'd', type: 'in', ts: 0 }, { user_id: 1, day: 'd', type: 'checkpoint', ts: 1800e3 },
+  { user_id: 1, day: 'd', type: 'out', ts: 3600e3 }]).map(x => [x.hours, x.status]), [[1, 'Complete']], 'checkpoints do not break a shift');
 
 // sites + data-quality flags
 const HQ = { name: 'HQ', lat: 3.1, lng: 101.6, radius: 150 };
@@ -37,6 +39,12 @@ assert.deepStrictEqual(codes([
   { ...bp, id: 2, type: 'out', ts: 120e3 },                                         // 2 min later, back at HQ
 ]), [['desktop', 'gps', 'offsite', 'shared'], ['shared', 'short', 'travel']]);
 assert.deepStrictEqual(codes([{ ...bp, id: 1, type: 'in', ts: 0, acc: 0, gps_age: 600, device: null }]), [['fake', 'stale']]);
+{ // field staff: no off-site flag anywhere; a checkpoint between in and out doesn't hide a 2-minute shift
+  const far = { ...bp, user_id: 9, device: 'dev-f', lat: 3.25, lng: 101.45 };
+  const f = auditPunches([{ ...far, id: 1, type: 'in', ts: 0 }, { ...far, id: 2, type: 'checkpoint', ts: 60e3 }, { ...far, id: 3, type: 'out', ts: 120e3 }], [HQ], {}, new Set([9]));
+  assert.deepStrictEqual(f.map(p => p.flags.map(x => x.code)), [[], [], ['short']]);
+  assert.strictEqual(f[1].site, null);
+}
 
 // check-in IDs and the monthly Attendance Transactions sheet
 assert.strictEqual(checkinId(123), 'CHK-000123');
@@ -44,22 +52,29 @@ assert.deepStrictEqual(['CHK-000123', 'chk123', ' 123 ', 'CHK-x', '2026-11-03'].
 assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, start: '25:00' }), 'string');
 assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, workDays: [] }), 'string');
 assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, holidays: [{ date: '2026-02-30x', name: 'x' }] }), 'string');
-assert.deepStrictEqual(cleanWorkRules({ start: '08:30', breakMin: '60', workDays: [5, 1, '2', 1, 9], holidays: [{ date: '2026-11-04', name: '' }] }),
-  { start: '08:30', breakMin: 60, workDays: [1, 2, 5], holidays: [{ date: '2026-11-04', name: 'Public holiday' }] });
+assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, start: '18:00', end: '09:00' }), 'string', 'no overnight shifts');
+assert.deepStrictEqual(cleanWorkRules({ start: '08:30', end: '17:30', breakMin: '60', otAfter: '30', workDays: [5, 1, '2', 1, 9], holidays: [{ date: '2026-11-04', name: '' }] }),
+  { start: '08:30', end: '17:30', breakMin: 60, otAfter: 30, workDays: [1, 2, 5], holidays: [{ date: '2026-11-04', name: 'Public holiday' }] });
 {
   const at = (d, hm) => Date.parse(`${d}T${hm}:00Z`);
   const P = (day, type, hm) => ({ user_id: 1, day, type, ts: at(day, hm) });
-  const rules = { start: '08:30', breakMin: 60, workDays: [1, 2, 3, 4, 5], holidays: [{ date: '2026-11-04', name: 'Deepavali' }] };
+  const rules = { start: '08:30', end: '17:30', breakMin: 60, otAfter: 0, workDays: [1, 2, 3, 4, 5], holidays: [{ date: '2026-11-04', name: 'Deepavali' }] };
   const run = created => attendanceTransactions([{ id: 1, emp_no: 'D1', name: 'Ali', department: '', created }], [
-    P('2026-11-02', 'in', '08:40'), P('2026-11-02', 'out', '17:40'),  // Mon: 10 min late, 9 h minus 1 h break
+    P('2026-11-02', 'in', '08:40'), P('2026-11-02', 'out', '17:40'),  // Mon: 10 min late, 10 min OT, 9 h minus 1 h break
     P('2026-11-05', 'in', '08:00'),                                    // Thu: still checked in
     P('2026-11-07', 'in', '09:00'), P('2026-11-07', 'out', '10:00'),  // Sat: rest day, never late
   ], '2026-11-02', '2026-11-08', '2026-11-07', rules, 'UTC')[0];
   const g = run(null);
-  assert.deepStrictEqual(g.rows.map(r => [r.date.slice(8), r.status, r.actualMin, r.lateHours, r.remark]), [
-    ['07', 'Present', 0, 0, 'Rest day'], ['06', 'Absent', null, 0, ''], ['05', 'IN', null, 0, ''],
-    ['03', 'Absent', null, 0, ''], ['02', 'Present', 480, 0.17, '']], 'newest first; holiday and future days skipped');
-  assert.deepStrictEqual(g.total, { present: 3, absent: 2, leave: 0, actualMin: 480, lateHours: 0.17 });
+  assert.deepStrictEqual(g.rows.map(r => [r.date.slice(8), r.status, r.actualMin, r.lateHours, r.otMin, r.remark]), [
+    ['07', 'Present', 0, 0, 0, 'Rest day'], ['06', 'Absent', null, 0, 0, ''], ['05', 'IN', null, 0, 0, ''],
+    ['03', 'Absent', null, 0, 0, ''], ['02', 'Present', 480, 0.17, 10, '']], 'newest first; holiday and future days skipped');
+  assert.deepStrictEqual(g.total, { present: 3, absent: 2, leave: 0, actualMin: 480, lateHours: 0.17, otMin: 10 });
+  // rest day: every minute is OT; a threshold drops short OT
+  const sat = rs => attendanceTransactions([{ id: 1, emp_no: 'D1', name: 'Ali', department: '', created: null }],
+    [P('2026-11-07', 'in', '09:00'), P('2026-11-07', 'out', '11:30'), P('2026-11-02', 'in', '08:00'), P('2026-11-02', 'out', '17:50')],
+    '2026-11-02', '2026-11-07', '2026-11-08', { ...rules, breakMin: 0, ...rs }, 'UTC')[0].rows.filter(r => r.status === 'Present').map(r => r.otMin);
+  assert.deepStrictEqual(sat({}), [150, 20]);
+  assert.deepStrictEqual(sat({ otAfter: 30 }), [150, 0]);
   const lv = attendanceTransactions([{ id: 1, emp_no: 'D1', name: 'Ali', department: '', created: null }], [P('2026-11-02', 'in', '08:00'), P('2026-11-02', 'out', '13:00')],
     '2026-11-02', '2026-11-06', '2026-11-04', rules, 'UTC', [
       { user_id: 1, type: 'AL', start_day: '2026-11-02', end_day: '2026-11-02', half: 'pm' },
@@ -182,7 +197,7 @@ try {
   // working hours + monthly transactions sheet
   const setRules = r => call('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workRules: r }) }, admin);
   assert.strictEqual((await setRules({ start: 'nine' })).r.status, 400);
-  assert.strictEqual((await setRules({ start: '00:00', breakMin: 0, workDays: [0, 1, 2, 3, 4, 5, 6], holidays: [] })).r.status, 200);
+  assert.strictEqual((await setRules({ start: '00:00', end: '23:59', breakMin: 0, workDays: [0, 1, 2, 3, 4, 5, 6], holidays: [] })).r.status, 200);
   assert.strictEqual((await call('/api/admin/settings', {}, admin)).body.workRules.start, '00:00');
   const tx = (await call('/api/admin/transactions', {}, admin)).body;
   assert.deepStrictEqual(tx.groups.map(g => g.employee.emp_no).sort(), ['D1', 'D2']);
@@ -224,6 +239,10 @@ try {
   assert.ok(queue[0].attachment_url, 'HR gets a link to the document');
   assert.strictEqual(queue[0].balance.left, 8.5);
   assert.strictEqual((await call('/api/admin/leave', {}, emp)).r.status, 403);
+  const alerts = (await call('/api/admin/alerts', {}, admin)).body;
+  assert.deepStrictEqual(alerts.find(x => x.key === 'leave'), { key: 'leave', level: 'action', title: '3 leave applications to approve',
+    detail: 'Tan, Mei, Tan, Mei, Tan, Mei · 3 start within a week'.replaceAll('Tan, Mei', queue[0].name), href: '/admin?tab=leave' });
+  assert.strictEqual((await call('/api/admin/alerts', {}, emp)).r.status, 403);
   const decide = (id, decision, note) => call('/api/admin/leave', { method: 'POST', body: JSON.stringify({ id, decision, note }) }, admin);
   assert.strictEqual((await decide(a1.body.id, 'maybe')).r.status, 400);
   assert.strictEqual((await decide(a1.body.id, 'approved')).r.status, 200);
@@ -250,7 +269,7 @@ try {
   assert.strictEqual((await call('/photos/..%2f..%2fbucket.jpg', {}, admin)).r.status, 404);
   assert.strictEqual(objects.size, 3, '2 selfies + 1 leave document');
 
-  assert.match((await call('/api/admin/export?kind=punches', {}, admin)).body, /D1,Ali,Sales,.*Check In,3\.1,101\.6,12,/);
+  assert.match((await call('/api/admin/export?kind=punches', {}, admin)).body, /D1,Ali,Sales,.*Check in,3\.1,101\.6,12,/);
   assert.match((await call('/api/admin/export?kind=hours', {}, admin)).body, /D1,Ali,Sales,[\d-]+,[\d:]+,[\d:]+,0\.02,2,Complete,1/);
 
   const emps = (await call('/api/admin/employees', {}, admin)).body, id = emps.find(e => e.emp_no === 'D1').id;
@@ -275,7 +294,7 @@ try {
   assert.match(mine, /Checked out \d+ min after checking in/);
   assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
   assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
-  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '5');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '6');
 
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);
@@ -362,6 +381,33 @@ try {
   const admin2 = await login('admin', 'new-admin-pw-1'); assert.ok(admin2);
   for (let i = 0; i < 5; i++) await chpw(admin2, { current: 'wrong', next: 'another-pw-22' });
   assert.strictEqual((await chpw(admin2, { current: 'new-admin-pw-1', next: 'another-pw-22' })).r.status, 429, 'guessing is rate-limited');
+
+  // field staff checkpoints
+  const find2 = async q => (await call('/api/admin/search?q=' + encodeURIComponent(q), {}, admin2)).body;
+  const fs = (await call('/api/admin/employees', {}, admin2)).body.find(e => e.emp_no === 'D2');
+  assert.strictEqual(fs.field, false);
+  const cpt = (checkpoint, extra) => punch(emp2, { checkpoint, ...extra });
+  assert.strictEqual((await cpt({ place: 'Shop A' })).r.status, 403, 'only field staff');
+  assert.strictEqual((await call(`/api/admin/employees/${fs.id}`, { method: 'POST', body: '{"field":true}' }, admin2)).r.status, 200);
+  await wait();
+  if ((await call('/api/me', {}, emp2)).body.today.at(-1)?.type === 'in') { await punch(emp2); await wait(); } // D2 is still on shift from earlier
+  assert.strictEqual((await cpt({ place: 'Shop A' })).r.status, 409, 'check in first');
+  assert.strictEqual((await punch(emp2)).body.type, 'in');
+  assert.strictEqual((await cpt({ place: '  ' })).r.status, 400, 'place is required');
+  const c1 = await cpt({ place: 'Senheng Bukit Tinggi', note: 'Restocked brochures' }, { lat: 3.0, lng: 101.45 });
+  assert.deepStrictEqual([c1.r.status, c1.body.type, c1.body.place, c1.body.site], [200, 'checkpoint', 'Senheng Bukit Tinggi', null]);
+  assert.strictEqual((await cpt({ place: 'Shop B' })).r.status, 409, 'one checkpoint a minute');
+  await wait();
+  assert.strictEqual((await cpt({ place: 'Shop B' })).r.status, 200);
+  assert.strictEqual((await punch(emp2)).body.type, 'out', 'checkpoints do not toggle check-in/out');
+  assert.deepStrictEqual((await call('/api/me', {}, emp2)).body.today.slice(-4).map(p => p.type), ['in', 'checkpoint', 'checkpoint', 'out']);
+  const rep2 = (await call(`/api/admin/employees/${fs.id}/report`, {}, admin2)).body;
+  const cpRow = rep2.punches.find(p => p.id === c1.body.id);
+  assert.deepStrictEqual([cpRow.place, cpRow.note, cpRow.flags.some(f => f.code === 'offsite')], ['Senheng Bukit Tinggi', 'Restocked brochures', false]);
+  assert.match((await find2('Senheng')).at(0).title, /Checkpoint at Senheng Bukit Tinggi/);
+  const tx2 = (await call(`/api/admin/transactions?emp=${fs.id}`, {}, admin2)).body.groups[0];
+  assert.match(tx2.rows[0].remark, /2 checkpoints/);
+  assert.match((await call(`/api/admin/export?kind=punches&emp=${fs.id}`, {}, admin2)).body, /Checkpoint,.*Senheng Bukit Tinggi,Restocked brochures/);
 
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }

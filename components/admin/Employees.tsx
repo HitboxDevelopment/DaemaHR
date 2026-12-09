@@ -55,19 +55,21 @@ export function Employees() {
         <div><label htmlFor="q">Search</label><input id="q" value={q} onChange={e => setQ(e.target.value)} placeholder="Name, ID or department" /></div>
       </div>
       <div className="table"><table>
-        <thead><tr><th>ID</th><th>Name</th><th>Department</th><th>Today</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>ID</th><th>Name</th><th>Department</th><th>Today</th><th>Status</th><th title="Field staff can check in anywhere and log checkpoints at shops and customers">Field staff</th><th /></tr></thead>
         <tbody>{list.length ? list.map(e => (
           <tr key={e.id} style={{ opacity: e.active ? 1 : 0.55 }}>
             <td>{e.emp_no}</td><td><a className="name" href={`/admin/employee/${e.id}`} title="Open report"><b>{e.name}</b></a></td><td>{e.department}</td>
             <td>{e.last ? <span className={`pill ${e.last}`}>{e.last === 'in' ? 'In' : 'Out'}</span> : <span className="muted">–</span>}</td>
             <td>{e.active ? 'Active' : 'Inactive'}</td>
+            <td><label className="toggle"><input type="checkbox" checked={e.field} onChange={() => update(e, { field: !e.field })}
+              aria-label={`${e.name} is field staff`} /> {e.field ? 'Yes' : 'No'}</label></td>
             <td style={{ whiteSpace: 'nowrap' }}>
               <a className="btn ghost sm" href={`/admin/employee/${e.id}`}>Report</a>{' '}
               <button className="btn ghost sm" onClick={() => resetPw(e)}>Reset password</button>{' '}
               <button className="btn ghost sm" onClick={() => update(e, { active: !e.active })}>{e.active ? 'Deactivate' : 'Activate'}</button>
             </td>
           </tr>
-        )) : <tr><td colSpan={6} className="muted">{emps.length ? 'No matches' : 'No employees yet — add one above or use Import.'}</td></tr>}</tbody>
+        )) : <tr><td colSpan={7} className="muted">{emps.length ? 'No matches' : 'No employees yet — add one above or use Import.'}</td></tr>}</tbody>
       </table></div>
     </div>
     </section>

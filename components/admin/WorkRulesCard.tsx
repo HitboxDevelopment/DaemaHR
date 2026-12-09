@@ -16,15 +16,24 @@ export function WorkRulesCard({ rules, save, busy, note, full }: {
   return (
     <div className={`card ${full ? 'full' : ''}`}>
       <h3>Working hours &amp; holidays</h3>
-      <p className="muted small">Used by the Attendance Transactions report: check-ins after the start time count as <b>Late</b>,
+      <p className="muted small">Used by the Attendance Transactions report: check-ins after the start time count as <b>Late</b>, check-outs after the end time count as <b>OT</b>,
         the break is deducted from <b>Actual</b>, and working days with no check-in show as <b>Absent</b> (holidays excepted).</p>
       <div className="row field">
         <div><label htmlFor="wr-start">Work starts</label>
           <input id="wr-start" type="time" value={r.start} onChange={e => setR({ ...r, start: e.target.value })} /></div>
+        <div><label htmlFor="wr-end">Work ends</label>
+          <input id="wr-end" type="time" value={r.end} onChange={e => setR({ ...r, end: e.target.value })} /></div>
+      </div>
+      <div className="row field">
         <div><label htmlFor="wr-brk">Unpaid break (minutes)</label>
           <input id="wr-brk" type="number" min={0} max={240} inputMode="numeric" value={r.breakMin}
             onChange={e => setR({ ...r, breakMin: Number(e.target.value) })} /></div>
+        <div><label htmlFor="wr-ot">Count OT from (minutes)</label>
+          <input id="wr-ot" type="number" min={0} max={240} inputMode="numeric" value={r.otAfter} aria-describedby="wr-ot-help"
+            onChange={e => setR({ ...r, otAfter: Number(e.target.value) })} /></div>
       </div>
+      <p id="wr-ot-help" className="muted small" style={{ marginTop: -6 }}>OT is time after work ends, or all time worked on a rest day or holiday.
+        Less than this many minutes isn't counted (0 = every minute).</p>
       <fieldset className="field days">
         <legend>Working days</legend>
         {DAYS.map((d, i) => (

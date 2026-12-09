@@ -6,8 +6,8 @@ export async function GET() {
   if (me instanceof Response) return me;
   const sql = await db();
   return Response.json(await sql`
-    SELECT u.id, u.emp_no, u.name, u.department, u.active,
-      (SELECT type FROM hr.punches WHERE user_id = u.id AND day = ${dayOf(Date.now())} ORDER BY ts DESC LIMIT 1) AS last
+    SELECT u.id, u.emp_no, u.name, u.department, u.active, u.field,
+      (SELECT type FROM hr.punches WHERE user_id = u.id AND day = ${dayOf(Date.now())} AND type <> 'checkpoint' ORDER BY ts DESC LIMIT 1) AS last
     FROM hr.users u WHERE role = 'employee' ORDER BY u.active DESC, u.emp_no`);
 }
 

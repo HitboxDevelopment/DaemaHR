@@ -19,7 +19,12 @@ export function SitesCard() {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState(0); // site the map click moves
 
-  useEffect(() => { api<{ sites: Site[] }>('/api/admin/settings').then(d => setRows(d.sites.map(toRow))); }, []);
+  const [loaded, setLoaded] = useState(false); // never save before the saved sites are on screen, or Save would wipe them
+  useEffect(() => {
+    api<{ sites: Site[] }>('/api/admin/settings')
+      .then(d => { setRows(d.sites.map(toRow)); setLoaded(true); })
+      .catch(e => setMsg({ ok: false, text: `Could not load the saved sites: ${e.message}` }));
+  }, []);
   const set = (i: number, k: keyof Row, v: string) => setRows(rs => rs.map((r, j) => j === i ? { ...r, [k]: v } : r));
   const add = (coords = '') => { setRows(rs => [...rs, { name: '', coords, radius: '150' }]); setSel(rows.length); };
   const shown = rows.map((r, i) => ({ s: toSite(r), i })).filter(x => drawable(x.s));
@@ -59,7 +64,7 @@ export function SitesCard() {
       ))}
       <div className="row">
         <button type="button" className="btn ghost" onClick={() => add()}>+ Add site</button>
-        <button type="button" className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save sites'}</button>
+        <button type="button" className="btn" onClick={save} disabled={busy || !loaded}>{busy ? 'Saving…' : 'Save sites'}</button>
       </div>
       {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div>}
     </div>

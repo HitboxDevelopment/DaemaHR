@@ -29,6 +29,8 @@ const g = globalThis as unknown as { __daemaSql?: postgres.Sql; __daemaReady?: P
 const client = () => (g.__daemaSql ??= postgres(process.env.DATABASE_URL!, {
   prepare: false,
   max: 3,
+  max_pipeline: 1,   // Supabase's pooler (Supavisor, port 6543) hangs on pipelined queries in transaction mode
+  query_timeout: 20, // seconds: a stalled pooler rejects the query instead of hanging the request
   idle_timeout: 20,
   onnotice: () => {},
   // int8 (ids, ms timestamps, counts) as plain numbers — all fit safely in a double

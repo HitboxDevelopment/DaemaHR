@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     for (const { employee: e, rows, total } of groups) {
       for (const r of rows) out.push([r.date, e.emp_no, e.name, e.department, r.status, clock(r.first_in), clock(r.last_out),
         dur(r.durationMin), dur(r.breakMin), dur(r.actualMin), r.lateHours.toFixed(2), r.remark]);
-      out.push(['Grand Total', e.emp_no, e.name, e.department, `${total.present} present, ${total.absent} absent`, '', '', '', '', hhmm(total.actualMin), total.lateHours.toFixed(2), ''], []);
+      out.push(['Grand Total', e.emp_no, e.name, e.department, `${total.present} present, ${total.absent} absent, ${total.leave} leave`, '', '', '', '', hhmm(total.actualMin), total.lateHours.toFixed(2), ''], []);
     }
     return new Response(toCSV(out), { headers: { 'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="daema-attendance-transactions-${range.from.slice(0, 7)}.csv"` } });

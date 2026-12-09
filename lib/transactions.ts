@@ -1,6 +1,6 @@
 import 'server-only';
 import { db, dayOf, TZ, getWorkRules } from './db';
-import { attendanceTransactions, type PunchLike, type TxEmployee } from './hr';
+import { attendanceTransactions, type LeaveSpan, type PunchLike, type TxEmployee } from './hr';
 
 const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -30,6 +30,9 @@ export async function loadTransactions(from: string, to: string, emp: number | n
     ORDER BY u.name, u.emp_no`;
   const punches = emps.length ? await sql<PunchLike[]>`
     SELECT user_id, day, type, ts FROM hr.punches WHERE day BETWEEN ${from} AND ${to} AND user_id = ANY(${emps.map(e => e.id)}) ORDER BY ts` : [];
+  const leaves = emps.length ? await sql<LeaveSpan[]>`
+    SELECT user_id, type, start_day, end_day, half FROM hr.leaves
+    WHERE status = 'approved' AND start_day <= ${to} AND end_day >= ${from} AND user_id = ANY(${emps.map(e => e.id)})` : [];
   const rules = await getWorkRules();
-  return { rules, groups: attendanceTransactions(emps, punches, from, to, dayOf(Date.now()), rules, TZ) };
+  return { rules, groups: attendanceTransactions(emps, punches, from, to, dayOf(Date.now()), rules, TZ, leaves) };
 }

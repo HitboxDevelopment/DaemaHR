@@ -1,4 +1,5 @@
 'use client';
+import { SearchBox } from './SearchBox';
 import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '../Shell';
 import { TABS } from './AdminApp';
@@ -6,7 +7,7 @@ import { range } from './ExportPanel';
 import { SitePill, FlagList } from './PunchBits';
 import { SiteMap } from './SiteMap';
 import { api, fmtTime } from '@/lib/client';
-import { checkinId, deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
+import { leaveId, checkinId, deviceLabel, fmtDist, NOTICE_VERSION, type Site } from '@/lib/hr';
 import type { Punch, Summary } from './types';
 
 type Report = {
@@ -14,6 +15,8 @@ type Report = {
   from: string; to: string; sites: Site[];
   summary: { daysPresent: number; hours: number; avgHours: number; avgFirstIn: string | null; missingCheckouts: number; flagged: number; offsite: number };
   days: Summary[]; punches: Punch[];
+  leaves: { id: number; type: string; start_day: string; end_day: string; half: string | null; days: number; status: string; note: string | null }[];
+  balances: { code: string; name: string; days: number; used: number; pending: number; left: number | null }[];
 };
 
 const fmtDay = (d: string) => new Date(d + 'T00:00').toLocaleDateString('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -41,7 +44,7 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
   const csv = (kind: string) => `/api/admin/export?kind=${kind}&emp=${id}&from=${from}&to=${to}`;
 
   return (
-    <Shell who="HR Admin" sub="daema.hr.hitbox.my" tabs={TABS} active="emps" onTab={k => { location.href = `/admin?tab=${k}`; }}>
+    <Shell who="HR Admin" sub="daema.hr.hitbox.my" tabs={TABS} active="emps" onTab={k => { location.href = `/admin?tab=${k}`; }} right={<SearchBox />}>
       <section className="hero"><div className="wrap">
         <p className="no-print" style={{ textTransform: 'none', margin: '0 0 6px' }}><a href="/admin?tab=emps">← Employees</a></p>
         <h1>{e?.name ?? 'Employee report'}</h1>
@@ -79,6 +82,17 @@ export function EmployeeReport({ id, from: f0, to: t0 }: { id: string; from?: st
             {s.missingCheckouts > 0 && <><b>{s.missingCheckouts} day{s.missingCheckouts > 1 ? 's' : ''}</b> without a check-out, so their hours are incomplete.</>}
           </div>
         )}
+
+        <div className="card"><h3>Leave</h3>
+          {!!r?.leaves.length && <ul className="leaves">{r.leaves.map(l => (
+            <li key={l.id}><span><b>{l.type}</b> · {shortDay(l.start_day)}{l.end_day !== l.start_day && ` – ${shortDay(l.end_day)}`}{l.half && ` (½ ${l.half.toUpperCase()})`} · {l.days} day{l.days === 1 ? '' : 's'}
+              <span className="muted small mono"> {leaveId(l.id)}</span></span>
+              <span className={`pill ${l.status === 'approved' ? 'in' : 'warn'}`}>{l.status === 'approved' ? 'Approved' : 'Waiting'}</span></li>
+          ))}</ul>}
+          {r && !r.leaves.length && <p className="muted small">No leave in this period.</p>}
+          {r && <p className="muted small" style={{ marginBottom: 0 }}>This year: {r.balances.filter(b => b.days).map(b => `${b.code} ${+b.used.toFixed(1)}/${b.days}`).join(' · ')}
+            {' '}<a className="no-print" href={`/admin?tab=leave&status=all`}>All leave →</a></p>}
+        </div>
 
         <div className="card"><h3>Daily hours</h3><div className="table"><table>
           <thead><tr><th>Date</th><th>First in</th><th>Last out</th><th>Hours</th><th>Status</th></tr></thead>

@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { api } from '@/lib/client';
 import type { Hit } from '@/app/api/admin/search/route';
 
-const KIND = { employee: 'Employee', checkin: 'Check-in', month: 'Report' };
+const KIND = { employee: 'Employee', checkin: 'Check-in', month: 'Report', leave: 'Leave' };
 
 /** Admin search: employees, check-in IDs, dates, months, IPs and devices, as you type. */
 export function SearchBox() {

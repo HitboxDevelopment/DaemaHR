@@ -1,4 +1,5 @@
 'use client';
+import { SearchBox } from './SearchBox';
 import { useEffect, useState } from 'react';
 import { Shell } from '../Shell';
 import { TABS } from './AdminApp';
@@ -31,7 +32,7 @@ export function TransactionsReport(init: { month?: string; emp?: string; dept?: 
   }, [qs]);
 
   return (
-    <Shell who="HR Admin" sub="daema.hr.hitbox.my" tabs={TABS} active="exp" onTab={k => { location.href = `/admin?tab=${k}`; }}>
+    <Shell who="HR Admin" sub="daema.hr.hitbox.my" tabs={TABS} active="exp" onTab={k => { location.href = `/admin?tab=${k}`; }} right={<SearchBox />}>
       <section className="hero no-print"><div className="wrap">
         <p style={{ textTransform: 'none', margin: '0 0 6px' }}><a href="/admin?tab=exp">← Export</a></p>
         <h1>Attendance Transactions</h1>
@@ -58,7 +59,7 @@ export function TransactionsReport(init: { month?: string; emp?: string; dept?: 
           </div>
           {d && <p className="muted small" style={{ marginTop: 10 }}>
             Work starts {d.rules.start}{d.rules.breakMin ? `, ${d.rules.breakMin} min break` : ''}; {d.rules.holidays.filter(h => h.date >= d.from && h.date <= d.to).length} holiday(s) this month.
-            Change these under <a href="/admin?tab=set">Settings → Working hours</a>. Remarks such as AL or MC are added in the printed copy.</p>}
+            Change these under <a href="/admin?tab=set">Settings → Working hours</a>. Approved leave shows in Remark (AL, MC…).</p>}
         </div>
         {err && <div className="msg show err">{err}</div>}
         {!d && !err && <p className="muted">Loading…</p>}
@@ -87,7 +88,7 @@ export function TransactionsReport(init: { month?: string; emp?: string; dept?: 
               </tbody>
               <tfoot><tr>
                 <td colSpan={3}><b>Grand Total</b> · {g.employee.name.toUpperCase()}</td>
-                <td>{g.total.present} present{g.total.absent ? `, ${g.total.absent} absent` : ''}</td>
+                <td>{g.total.present} present{g.total.absent ? `, ${g.total.absent} absent` : ''}{g.total.leave ? `, ${g.total.leave} leave` : ''}</td>
                 <td colSpan={4} /><td><b>{hhmm(g.total.actualMin)}</b></td><td><b>{g.total.lateHours.toFixed(2)}</b></td><td />
               </tr></tfoot>
             </table></div>

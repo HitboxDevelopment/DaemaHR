@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
+import { EMP_TABS, goTab } from './LeaveApp';
 import { api, post, fmtTime, signOut } from '@/lib/client';
 import { checkinId, fmtDist, NOTICE_VERSION, type SiteMatch } from '@/lib/hr';
 
@@ -129,7 +130,7 @@ export function Attendance({ user }: { user: User }) {
   const next = last?.type === 'in' ? 'out' : 'in';
 
   return (
-    <Shell who={user.name} sub={user.department || user.emp_no} tabs={[{ key: 'att', label: 'Attendance' }]} active="att">
+    <Shell who={user.name} sub={user.department || user.emp_no} tabs={EMP_TABS} active="att" onTab={goTab}>
       <main className="wrap emp">
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
@@ -188,6 +189,8 @@ export function Attendance({ user }: { user: User }) {
                 <span className="muted" lang="ms"> Lokasi pada waktu itu sahaja. Tidak dijejak di latar belakang.</span></li>
               <li><b>📱 Device info</b> (browser, IP address, phone ID), to spot mistakes.
                 <span className="muted" lang="ms"> Maklumat peranti, untuk mengesan kesilapan.</span></li>
+              <li><b>📝 Leave</b> applications, and any MC or document photo you attach, for HR to approve.
+                <span className="muted" lang="ms"> Permohonan cuti dan foto MC atau dokumen yang anda lampirkan.</span></li>
               <li>Only HR can see them. Selfies are deleted automatically after a set time.
                 <span className="muted" lang="ms"> Hanya HR boleh melihatnya. Swafoto dipadam secara automatik.</span></li>
             </ul>

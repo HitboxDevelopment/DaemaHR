@@ -2,7 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import postgres from 'postgres';
 import { ensureBucket } from './storage';
-import { DEFAULT_RULES, type Site, type WorkRules } from './hr';
+import { DEFAULT_RULES, DEFAULT_LEAVE_TYPES, type LeaveType, type Site, type WorkRules } from './hr';
 
 export const TZ = process.env.APP_TZ || 'Asia/Kuala_Lumpur';
 
@@ -67,6 +67,17 @@ const SCHEMA = `
   UPDATE hr.users u SET created = p.first FROM (SELECT user_id, MIN(ts) first FROM hr.punches GROUP BY user_id) p
     WHERE p.user_id = u.id AND p.first < u.created;
   -- The app connects as the database owner; RLS with no policies keeps Supabase's public API (anon key) out.
+  -- v5: leave applications; HR approves or rejects
+  CREATE TABLE IF NOT EXISTS hr.leaves(
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id bigint NOT NULL REFERENCES hr.users ON DELETE CASCADE,
+    type text NOT NULL, start_day text NOT NULL, end_day text NOT NULL, half text CHECK (half IN ('am','pm')),
+    days numeric(5,1) NOT NULL, reason text NOT NULL DEFAULT '', attachment text,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+    created bigint NOT NULL, decided_by bigint REFERENCES hr.users ON DELETE SET NULL, decided_at bigint, note text);
+  CREATE INDEX IF NOT EXISTS leaves_user ON hr.leaves(user_id, start_day);
+  CREATE INDEX IF NOT EXISTS leaves_pending ON hr.leaves(created) WHERE status = 'pending';
+  CREATE INDEX IF NOT EXISTS leaves_decided_by ON hr.leaves(decided_by);
+  ALTER TABLE hr.leaves ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.users ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.sessions ENABLE ROW LEVEL SECURITY;
   ALTER TABLE hr.punches ENABLE ROW LEVEL SECURITY;
@@ -75,7 +86,7 @@ const SCHEMA = `
 `;
 
 // Bump when SCHEMA changes: every statement in it is idempotent, so an older database is brought up to date by re-running it once.
-const SCHEMA_VERSION = '4';
+const SCHEMA_VERSION = '5';
 type Q = postgres.Sql | postgres.TransactionSql;
 const schemaVersion = async (sql: Q) => (await sql`SELECT to_regclass('hr.settings') IS NOT NULL AS ok`)[0].ok
   ? (await sql`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0]?.value ?? '1'
@@ -129,6 +140,8 @@ export const setSites = (sites: Site[]) => setSetting('sites', JSON.stringify(si
 /** Work start, break, working days and holidays: drive Absent, Late and Actual in the transactions report. */
 export const getWorkRules = async (): Promise<WorkRules> => ({ ...DEFAULT_RULES, ...JSON.parse((await getSetting('work_rules')) ?? '{}') });
 export const setWorkRules = (r: WorkRules) => setSetting('work_rules', JSON.stringify(r));
+export const getLeaveTypes = async (): Promise<LeaveType[]> => JSON.parse((await getSetting('leave_types')) ?? 'null') ?? DEFAULT_LEAVE_TYPES;
+export const setLeaveTypes = (t: LeaveType[]) => setSetting('leave_types', JSON.stringify(t));
 
 // --- shifts ---
 const MAX_SHIFT_MS = 16 * 3600e3;

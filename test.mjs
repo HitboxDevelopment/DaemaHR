@@ -6,7 +6,8 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import postgres from 'postgres';
 import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM, NOTICE_VERSION,
-  attendanceTransactions, cleanWorkRules, checkinId, parseCheckinId, DEFAULT_RULES } from './lib/hr.ts';
+  attendanceTransactions, cleanWorkRules, checkinId, parseCheckinId, DEFAULT_RULES,
+  leaveDays, cleanLeaveTypes, leaveId, parseLeaveId } from './lib/hr.ts';
 
 assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
 assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
@@ -58,9 +59,24 @@ assert.deepStrictEqual(cleanWorkRules({ start: '08:30', breakMin: '60', workDays
   assert.deepStrictEqual(g.rows.map(r => [r.date.slice(8), r.status, r.actualMin, r.lateHours, r.remark]), [
     ['07', 'Present', 0, 0, 'Rest day'], ['06', 'Absent', null, 0, ''], ['05', 'IN', null, 0, ''],
     ['03', 'Absent', null, 0, ''], ['02', 'Present', 480, 0.17, '']], 'newest first; holiday and future days skipped');
-  assert.deepStrictEqual(g.total, { present: 3, absent: 2, actualMin: 480, lateHours: 0.17 });
+  assert.deepStrictEqual(g.total, { present: 3, absent: 2, leave: 0, actualMin: 480, lateHours: 0.17 });
+  const lv = attendanceTransactions([{ id: 1, emp_no: 'D1', name: 'Ali', department: '', created: null }], [P('2026-11-02', 'in', '08:00'), P('2026-11-02', 'out', '13:00')],
+    '2026-11-02', '2026-11-06', '2026-11-04', rules, 'UTC', [
+      { user_id: 1, type: 'AL', start_day: '2026-11-02', end_day: '2026-11-02', half: 'pm' },
+      { user_id: 1, type: 'MC', start_day: '2026-11-03', end_day: '2026-11-06', half: null }])[0];
+  assert.deepStrictEqual(lv.rows.map(r => [r.date.slice(8), r.status, r.remark]), [
+    ['06', 'Absent', 'MC'], ['05', 'Absent', 'MC'], ['03', 'Absent', 'MC'], ['02', 'Present', 'AL (½ PM)']], 'approved leave fills Remark, even ahead of today');
+  assert.deepStrictEqual([lv.total.absent, lv.total.leave], [0, 3.5], 'leave is not counted as absence');
   assert.deepStrictEqual(run(at('2026-11-05', '00:00')).rows.filter(r => r.status === 'Absent').map(r => r.date), ['2026-11-06'], 'not absent before joining');
 }
+
+// leave
+const R5 = { ...DEFAULT_RULES, holidays: [{ date: '2026-11-04', name: 'x' }] };
+assert.deepStrictEqual([leaveDays('2026-11-02', '2026-11-08', null, R5), leaveDays('2026-11-07', '2026-11-08', null, R5), leaveDays('2026-11-02', '2026-11-02', 'am', R5)], [4, 0, 0.5]);
+assert.deepStrictEqual([leaveId(7), parseLeaveId('lv-000007'), parseLeaveId('LV7'), parseLeaveId('CHK-7')], ['LV-000007', 7, 7, null]);
+assert.strictEqual(typeof cleanLeaveTypes([{ code: 'AL', name: 'A', days: 1 }, { code: 'al', name: 'B', days: 1 }]), 'string', 'duplicate codes');
+assert.strictEqual(typeof cleanLeaveTypes([{ code: 'A1', name: 'A', days: 1 }]), 'string');
+assert.deepStrictEqual(cleanLeaveTypes([{ code: ' ml ', name: ' Maternity ', days: '98', doc: 1 }]), [{ code: 'ML', name: 'Maternity', days: 98, doc: true }]);
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 assert.ok(DATABASE_URL, 'Set TEST_DATABASE_URL to a scratch Postgres');
@@ -182,6 +198,48 @@ try {
   assert.strictEqual((await call('/admin/transactions', {}, admin)).r.status, 200);
   assert.strictEqual((await call('/admin/transactions', {}, emp)).r.status, 307);
 
+  // leave: apply, rules, HR decision, report
+  const kl = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+  const apply = (sid, b) => call('/api/leave', { method: 'POST', body: JSON.stringify({ type: 'AL', from: kl(2), to: kl(4), ...b }) }, sid);
+  assert.strictEqual((await apply(admin)).r.status, 403, 'admins have no leave');
+  assert.strictEqual((await apply(emp, { type: 'XX' })).r.status, 400);
+  assert.strictEqual((await apply(emp, { from: kl(4), to: kl(2) })).r.status, 400);
+  assert.strictEqual((await apply(emp, { from: kl(-40), to: kl(-40) })).r.status, 400, 'no more than 30 days back');
+  assert.strictEqual((await apply(emp, { days: 99, to: kl(30) })).r.status, 400, 'over the 12-day AL entitlement');
+  assert.strictEqual((await apply(emp, { attachment: 'data:image/png;base64,AAAA' })).r.status, 400);
+  const a1 = await apply(emp, { reason: 'Family trip', attachment: jpeg });
+  assert.strictEqual(a1.r.status, 200);
+  assert.strictEqual((await apply(emp, { from: kl(3), to: kl(3) })).r.status, 409, 'overlaps');
+  assert.strictEqual((await apply(emp, { type: 'MC', from: kl(6), to: kl(6), half: 'am' })).r.status, 200);
+  assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(6), half: 'pm' })).r.status, 200, 'morning and afternoon halves can both be taken');
+  assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(7), half: 'pm' })).r.status, 400, 'half day is one day');
+  const myLv = (await call('/api/leave', {}, emp)).body;
+  assert.deepStrictEqual(myLv.balances.find(b => b.code === 'AL'), { code: 'AL', name: 'Annual leave', days: 12, doc: false, used: 0, pending: 3.5, left: 8.5 });
+  assert.deepStrictEqual([myLv.leaves.length, myLv.leaves.at(-1).attachment], [3, true]);
+  assert.strictEqual((await call('/api/leave', {}, emp2)).body.leaves.length, 0, 'staff only see their own leave');
+  assert.strictEqual((await call('/api/leave', { method: 'POST', body: JSON.stringify({ cancel: a1.body.id }) }, emp2)).r.status, 409, 'cannot cancel someone else\'s');
+
+  const queue = (await call('/api/admin/leave', {}, admin)).body;
+  assert.deepStrictEqual(queue.map(l => l.type), ['AL', 'MC', 'AL']);
+  assert.ok(queue[0].attachment_url, 'HR gets a link to the document');
+  assert.strictEqual(queue[0].balance.left, 8.5);
+  assert.strictEqual((await call('/api/admin/leave', {}, emp)).r.status, 403);
+  const decide = (id, decision, note) => call('/api/admin/leave', { method: 'POST', body: JSON.stringify({ id, decision, note }) }, admin);
+  assert.strictEqual((await decide(a1.body.id, 'maybe')).r.status, 400);
+  assert.strictEqual((await decide(a1.body.id, 'approved')).r.status, 200);
+  assert.strictEqual((await decide(a1.body.id, 'rejected')).r.status, 409, 'decided once');
+  assert.strictEqual((await decide(queue[1].id, 'rejected', 'Need the MC')).r.status, 200);
+  assert.strictEqual((await call('/api/leave', { method: 'POST', body: JSON.stringify({ cancel: queue[2].id }) }, emp)).r.status, 200);
+  const after = (await call('/api/leave', {}, emp)).body;
+  assert.deepStrictEqual(after.leaves.map(l => [l.status, l.note]), [['cancelled', null], ['rejected', 'Need the MC'], ['approved', null]]);
+  assert.deepStrictEqual(after.balances.find(b => b.code === 'AL').left, 9);
+  const txl = (await call(`/api/admin/transactions?from=${kl(1)}&to=${kl(5)}&emp=${queue[0].user_id}`, {}, admin)).body.groups[0];
+  assert.deepStrictEqual(txl.rows.map(r => r.remark), ['AL', 'AL', 'AL'], 'approved future leave appears; other days are not yet absent');
+  assert.strictEqual(txl.total.leave, 3);
+  assert.strictEqual((await find(leaveId(a1.body.id)))[0].kind, 'leave');
+  assert.strictEqual((await call('/app?tab=leave', {}, emp)).r.status, 200);
+  assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: JSON.stringify({ leaveTypes: [] }) }, admin)).r.status, 400);
+
   const st = (await call('/api/admin/stats', {}, admin)).body;
   assert.deepStrictEqual([st.total, st.present, st.onDuty, st.recent.length], [2, 1, 0, 2]);
   const ph = await call('/photos/' + st.recent[0].photo, {}, admin);
@@ -190,7 +248,7 @@ try {
   assert.strictEqual((await fetch(st.recent[1].photo_url)).status, 200, 'dashboard gets batch-signed URLs');
   assert.strictEqual((await call('/photos/' + st.recent[0].photo, {}, emp)).r.status, 403);
   assert.strictEqual((await call('/photos/..%2f..%2fbucket.jpg', {}, admin)).r.status, 404);
-  assert.strictEqual(objects.size, 2);
+  assert.strictEqual(objects.size, 3, '2 selfies + 1 leave document');
 
   assert.match((await call('/api/admin/export?kind=punches', {}, admin)).body, /D1,Ali,Sales,.*Check In,3\.1,101\.6,12,/);
   assert.match((await call('/api/admin/export?kind=hours', {}, admin)).body, /D1,Ali,Sales,[\d-]+,[\d:]+,[\d:]+,0\.02,2,Complete,1/);
@@ -217,7 +275,7 @@ try {
   assert.match(mine, /Checked out \d+ min after checking in/);
   assert.doesNotMatch((await call(`/api/admin/export?kind=punches&emp=${emps.find(e => e.emp_no === 'D2').id}`, {}, admin)).body, /D1,Ali/);
   assert.match((await call(`/api/admin/export?kind=hours&emp=${id}`, {}, admin)).body, /,1\r?\n?$/, 'hours CSV counts flagged punches');
-  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '4');
+  assert.strictEqual((await pg`SELECT value FROM hr.settings WHERE key = 'schema_version'`)[0].value, '5');
 
   assert.strictEqual((await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"password":"123"}' }, admin)).r.status, 400);
   await call(`/api/admin/employees/${id}`, { method: 'POST', body: '{"active":false}' }, admin);
@@ -240,7 +298,7 @@ try {
   assert.strictEqual((await call('/api/cron/cleanup', { headers: { Authorization: 'Bearer wrong!!!' } })).r.status, 401);
   const cron = await call('/api/cron/cleanup', { headers: { Authorization: 'Bearer cron-test' } });
   assert.deepStrictEqual(cron.body, { retentionDays: 30, attendanceDays: 0, photosDeleted: 1, punchesDeleted: 0 });
-  assert.strictEqual(objects.size, 1, 'old photo removed from storage');
+  assert.strictEqual(objects.size, 2, 'old photo removed from storage; the leave document is kept');
   const [{ n }] = await pg`SELECT COUNT(*)::int n FROM hr.punches`;
   assert.strictEqual(n, 2, 'attendance rows are kept');
   assert.match((await call('/api/admin/export?kind=punches&from=2000-01-01&to=2100-01-01', {}, admin)).body, /\(photo expired\)/);
@@ -250,9 +308,11 @@ try {
   assert.strictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"attendanceDays":400}' }, admin)).r.status, 200);
   assert.ok((await call('/privacy')).body.includes('400 days'), 'notice shows the attendance retention period');
   await pg`UPDATE hr.punches SET ts = ts - ${400 * 864e5} WHERE type = 'in'`;
+  await pg`UPDATE hr.leaves SET start_day = '2020-01-01', end_day = '2020-01-03' WHERE attachment IS NOT NULL`; // the leave with a document, long past
   assert.deepStrictEqual((await call('/api/admin/settings', { method: 'POST', body: '{"cleanNow":true}' }, admin)).body,
     { retentionDays: 30, attendanceDays: 400, photosDeleted: 0, punchesDeleted: 1 });
   assert.deepStrictEqual((await pg`SELECT type FROM hr.punches`).map(r => r.type), ['out'], 'only the record past 400 days is deleted');
+  assert.deepStrictEqual([(await pg`SELECT COUNT(*)::int n FROM hr.leaves`)[0].n, objects.size], [2, 1], 'old leave and its document are deleted too');
   await call('/api/admin/settings', { method: 'POST', body: '{"attendanceDays":0}' }, admin);
   // RLS: Supabase's anon role must not see HR tables
   const [rls] = await pg`SELECT bool_and(relrowsecurity) ok FROM pg_class WHERE relnamespace = 'hr'::regnamespace AND relkind = 'r'`;

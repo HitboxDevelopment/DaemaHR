@@ -22,6 +22,13 @@ export async function runCleanup() {
       photos += files.length; punches += rows.length;
     }
   }
+  if (attendanceDays > 0) { // leave records follow the attendance retention
+    const cutoff = new Date(Date.now() - attendanceDays * 864e5).toISOString().slice(0, 10);
+    const rows = await sql<{ id: number; attachment: string | null }[]>`SELECT id, attachment FROM hr.leaves WHERE end_day < ${cutoff} LIMIT ${BATCH * MAX_BATCHES}`;
+    const files = rows.flatMap(r => r.attachment ?? []);
+    for (let i = 0; i < files.length; i += BATCH) await deletePhotos(files.slice(i, i + BATCH));
+    if (rows.length) await sql`DELETE FROM hr.leaves WHERE id = ANY(${rows.map(r => r.id)})`;
+  }
   if (days > 0) {
     const cutoff = Date.now() - days * 864e5;
     for (let i = 0; i < MAX_BATCHES; i++) {

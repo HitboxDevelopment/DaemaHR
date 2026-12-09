@@ -147,7 +147,7 @@ export function deviceLabel(ua: string | null | undefined) {
 }
 
 /** Bump when the privacy notice changes materially: every employee is shown it again before their next check-in. */
-export const NOTICE_VERSION = '2026-12-07';
+export const NOTICE_VERSION = '2026-12-09'; // bumped for leave applications and MC uploads
 
 /** Human-friendly check-in ID shown to staff and HR, e.g. CHK-000123; `parseCheckinId` accepts "CHK-123", "chk123" or "123". */
 export const checkinId = (id: number) => `CHK-${String(id).padStart(6, '0')}`;
@@ -183,8 +183,9 @@ export type TxEmployee = { id: number; emp_no: string; name: string; department:
 export type TxRow = {
   date: string; status: 'Present' | 'IN' | 'Absent'; first_in: number | null; last_out: number | null;
   durationMin: number | null; breakMin: number | null; actualMin: number | null; lateHours: number; remark: string;
+  leave: number; // days of approved leave on this date: 0, 0.5 or 1
 };
-export type TxGroup = { employee: TxEmployee; rows: TxRow[]; total: { present: number; absent: number; actualMin: number; lateHours: number } };
+export type TxGroup = { employee: TxEmployee; rows: TxRow[]; total: { present: number; absent: number; leave: number; actualMin: number; lateHours: number } };
 
 /** "HH:MM" from minutes, e.g. 589 → "09:49". */
 export const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
@@ -200,8 +201,10 @@ const dayOfDate = (ts: number, tz: string) => new Date(ts).toLocaleDateString('e
  * `today` and later days, and days before the employee was added. `punches` must be sorted by ts.
  */
 export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[], from: string, to: string,
-  today: string, rules: WorkRules, tz: string): TxGroup[] {
+  today: string, rules: WorkRules, tz: string, leaves: LeaveSpan[] = []): TxGroup[] {
   const holiday = new Map(rules.holidays.map(h => [h.date, h.name]));
+  const onLeave = (user: number, date: string) => leaves.find(l => l.user_id === user && l.start_day <= date && l.end_day >= date);
+  const leaveRemark = (l: LeaveSpan) => l.type + (l.half ? ` (½ ${l.half.toUpperCase()})` : '');
   const days: string[] = [];
   for (let t = Date.parse(from + 'T00:00Z'); t <= Date.parse(to + 'T00:00Z'); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
   const sums = new Map(summarize(punches).map(s => [s.user_id + '|' + s.day, s]));
@@ -214,8 +217,10 @@ export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[],
       const s = sums.get(employee.id + '|' + date);
       const workDay = rules.workDays.includes(new Date(date + 'T00:00Z').getUTCDay()) && !holiday.has(date);
       if (!s) {
-        if (workDay && date < today && date >= since) { // today is not over yet: no Absent until tomorrow
-          rows.push({ date, status: 'Absent', first_in: null, last_out: null, durationMin: null, breakMin: null, actualMin: null, lateHours: 0, remark: '' });
+        const l = workDay ? onLeave(employee.id, date) : undefined;
+        // today is not over yet: no Absent until tomorrow, unless it's approved leave
+        if (workDay && (l || date < today) && date >= since) {
+          rows.push({ date, status: 'Absent', first_in: null, last_out: null, durationMin: null, breakMin: null, actualMin: null, lateHours: 0, remark: l ? leaveRemark(l) : '', leave: l ? (l.half ? 0.5 : 1) : 0 });
         }
         continue;
       }
@@ -226,14 +231,15 @@ export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[],
       rows.push({
         date, status: done ? 'Present' : 'IN', first_in: s.first_in, last_out: done ? s.last_out : null,
         durationMin, breakMin: brk, actualMin: durationMin == null ? null : durationMin - (brk ?? 0), lateHours: +(late / 60).toFixed(2),
-        remark: holiday.get(date) ?? (workDay ? '' : 'Rest day'),
+        ...(l => ({ remark: holiday.get(date) ?? (l ? leaveRemark(l) : workDay ? '' : 'Rest day'), leave: l ? (l.half ? 0.5 : 1) : 0 }))(workDay ? onLeave(employee.id, date) : undefined),
       });
     }
     rows.reverse();
     return {
       employee, rows,
       total: {
-        present: rows.filter(r => r.status !== 'Absent').length, absent: rows.filter(r => r.status === 'Absent').length,
+        present: rows.filter(r => r.status !== 'Absent').length, absent: rows.filter(r => r.status === 'Absent' && !r.leave).length,
+        leave: rows.reduce((a, r) => a + r.leave, 0),
         actualMin: rows.reduce((a, r) => a + (r.actualMin ?? 0), 0), lateHours: +rows.reduce((a, r) => a + r.lateHours, 0).toFixed(2),
       },
     };
@@ -241,3 +247,47 @@ export function attendanceTransactions(emps: TxEmployee[], punches: PunchLike[],
 }
 
 export const COMPANY = 'Daewoo Electronics Sales & Services (M) Sdn Bhd';
+
+// --- leave ---
+
+export type LeaveType = { code: string; name: string; days: number; doc: boolean }; // days: yearly entitlement, 0 = no limit
+export const DEFAULT_LEAVE_TYPES: LeaveType[] = [
+  { code: 'AL', name: 'Annual leave', days: 12, doc: false },
+  { code: 'MC', name: 'Medical leave', days: 14, doc: true },
+  { code: 'EL', name: 'Emergency leave', days: 3, doc: false },
+  { code: 'UL', name: 'Unpaid leave', days: 0, doc: false },
+  { code: 'ML', name: 'Maternity leave', days: 98, doc: true },
+  { code: 'PL', name: 'Paternity leave', days: 7, doc: false },
+];
+export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+export type LeaveSpan = { user_id: number; type: string; start_day: string; end_day: string; half: 'am' | 'pm' | null };
+export const MAX_LEAVE_SPAN = 120;   // calendar days in one application (maternity is 98)
+export const LEAVE_BACKDATE_DAYS = 30; // MC is often applied for after the fact
+
+export const leaveId = (id: number) => `LV-${String(id).padStart(6, '0')}`;
+export const parseLeaveId = (q: string) => { const m = /^lv-?0*(\d{1,15})$/i.exec(q.trim()); return m ? Number(m[1]) : null; };
+
+export function cleanLeaveTypes(x: any): LeaveType[] | string {
+  if (!Array.isArray(x) || !x.length || x.length > 20) return 'Add 1–20 leave types';
+  const out: LeaveType[] = [];
+  for (const t of x) {
+    const code = String(t?.code ?? '').trim().toUpperCase(), name = String(t?.name ?? '').trim().slice(0, 40), days = Number(t?.days);
+    if (!/^[A-Z]{1,4}$/.test(code)) return 'Each leave code must be 1–4 letters, like AL';
+    if (out.some(o => o.code === code)) return `Leave code ${code} is used twice`;
+    if (!name) return `Give leave type ${code} a name`;
+    if (!Number.isInteger(days) || days < 0 || days > 365) return `Days per year for ${code} must be 0–365`;
+    out.push({ code, name, days, doc: !!t?.doc });
+  }
+  return out;
+}
+
+/** Working days a leave uses: holidays and rest days are free; a half day is 0.5. */
+export function leaveDays(from: string, to: string, half: 'am' | 'pm' | null, rules: WorkRules) {
+  const holidays = new Set(rules.holidays.map(h => h.date));
+  let n = 0;
+  for (let t = Date.parse(from + 'T00:00Z'); t <= Date.parse(to + 'T00:00Z'); t += 864e5) {
+    const d = new Date(t);
+    if (rules.workDays.includes(d.getUTCDay()) && !holidays.has(d.toISOString().slice(0, 10))) n++;
+  }
+  return half && from === to ? n / 2 : n;
+}

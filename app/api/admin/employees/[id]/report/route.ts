@@ -1,3 +1,4 @@
+import { balances } from '@/lib/leave';
 import { db, dayOf, timeOf, getSites, type Punch } from '@/lib/db';
 import { apiUser, bad } from '@/lib/auth';
 import { summarize } from '@/lib/hr';
@@ -30,6 +31,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const avgIn = firstIns.length ? Math.round(firstIns.reduce((a, b) => a + b, 0) / firstIns.length) : null;
 
   return Response.json({
+    leaves: await sql`SELECT id, type, start_day, end_day, half, days::float8 days, status, note FROM hr.leaves
+                      WHERE user_id = ${id} AND start_day <= ${to} AND end_day >= ${from} AND status IN ('pending','approved') ORDER BY start_day`,
+    balances: await balances(id),
     employee, from, to, sites: await getSites(), // so each check-in map can draw the geofences
     summary: {
       daysPresent: days.length, hours: +hours.toFixed(2), avgHours: days.length ? +(hours / days.length).toFixed(2) : 0,

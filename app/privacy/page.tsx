@@ -22,6 +22,7 @@ function english(photos: string, records: string, contact: string): Section[] {
       'Your location at each check-in and check-out: GPS coordinates, how accurate they are and how old the reading was.',
       'Device details: your browser type (for example "iPhone · Safari"), your network IP address, and a random ID stored on your phone so we can tell if one phone is used to check in several people.',
       'Security records: a sign-in cookie, and failed sign-in attempts (employee number and IP address) to block password guessing.',
+      'Leave: the leave you apply for, its dates and reason, HR\'s decision, and any photo of a medical certificate (MC) or other document you choose to attach. An MC can show health information, so attach only what HR needs.',
     ] },
     { h: '3. When we collect it', p: [
       'Only while you use this portal. While the Attendance page is open, the app reads your location and shows the camera so check-in is instant, but a photo and location are saved only when you tap Check In or Check Out.',
@@ -32,6 +33,7 @@ function english(photos: string, records: string, contact: string): Section[] {
       'To record your attendance and working hours, for payroll and the employment records the law requires us to keep.',
       'To confirm that the person checking in is you and that you are at work: the selfie, location and work-site checks.',
       'To spot check-ins that may be wrong, for example a location from a computer instead of a phone, weak GPS or a phone shared between people. These are flagged for HR to look at, never acted on automatically.',
+      'To handle your leave applications and keep leave balances.',
       'To keep the portal secure.',
     ] },
     { h: '5. Do you have to give it?', p: [
@@ -46,7 +48,7 @@ function english(photos: string, records: string, contact: string): Section[] {
     { h: '7. Data outside Malaysia', p: ['Your data is stored in Singapore, which has a personal data law similar to the PDPA. Map views send coordinates to the United Kingdom as described above.'] },
     { h: '8. How long we keep it', ul: [
       `Selfies: ${photos}, then deleted automatically.`,
-      `Attendance records (times, hours and locations): ${records}. HR sets this period to cover the employment and payroll records the law requires us to keep.`,
+      `Attendance and leave records, including attached documents: ${records}. HR sets this period to cover the employment and payroll records the law requires us to keep.`,
       'Sign-in cookies: 30 days. Failed sign-in records: 1 day.',
     ] },
     { h: '9. How we protect it', p: ['Data is encrypted in transit. Selfies are kept in private storage and shown only to HR through links that expire after one hour. Passwords are hashed. Only HR administrators can open the admin area. If a data breach is likely to cause you significant harm, we will tell the Personal Data Protection Commissioner and you, as the law requires.'] },
@@ -70,6 +72,7 @@ function malay(photos: string, records: string, contact: string): Section[] {
       'Lokasi anda pada setiap daftar masuk dan daftar keluar: koordinat GPS, ketepatannya dan usia bacaan tersebut.',
       'Butiran peranti: jenis pelayar anda (contohnya "iPhone · Safari"), alamat IP rangkaian anda, dan ID rawak yang disimpan di telefon anda supaya kami tahu jika satu telefon digunakan untuk mendaftar masuk beberapa orang.',
       'Rekod keselamatan: kuki log masuk, dan cubaan log masuk yang gagal (nombor pekerja dan alamat IP) untuk menyekat tekaan kata laluan.',
+      'Cuti: cuti yang anda mohon, tarikh dan sebabnya, keputusan HR, dan sebarang foto sijil cuti sakit (MC) atau dokumen lain yang anda pilih untuk lampirkan. MC boleh menunjukkan maklumat kesihatan, jadi lampirkan hanya apa yang HR perlukan.',
     ] },
     { h: '3. Bila kami mengumpulnya', p: [
       'Hanya semasa anda menggunakan portal ini. Semasa halaman Kehadiran dibuka, aplikasi membaca lokasi anda dan memaparkan kamera supaya daftar masuk berlaku serta-merta, tetapi foto dan lokasi hanya disimpan apabila anda menekan Daftar Masuk atau Daftar Keluar.',
@@ -80,6 +83,7 @@ function malay(photos: string, records: string, contact: string): Section[] {
       'Untuk merekod kehadiran dan waktu bekerja anda, bagi tujuan gaji dan rekod pekerjaan yang dikehendaki oleh undang-undang.',
       'Untuk mengesahkan bahawa orang yang mendaftar masuk ialah anda dan anda berada di tempat kerja: swafoto, lokasi dan semakan tapak kerja.',
       'Untuk mengesan daftar masuk yang mungkin tidak tepat, contohnya lokasi daripada komputer dan bukan telefon, GPS yang lemah atau telefon yang dikongsi. Ini ditanda untuk disemak oleh HR, tidak sekali-kali diambil tindakan secara automatik.',
+      'Untuk mengurus permohonan cuti anda dan menyimpan baki cuti.',
       'Untuk memastikan portal ini selamat.',
     ] },
     { h: '5. Adakah anda wajib memberikannya?', p: [
@@ -94,7 +98,7 @@ function malay(photos: string, records: string, contact: string): Section[] {
     { h: '7. Data di luar Malaysia', p: ['Data anda disimpan di Singapura, yang mempunyai undang-undang data peribadi yang serupa dengan PDPA. Paparan peta menghantar koordinat ke United Kingdom seperti yang diterangkan di atas.'] },
     { h: '8. Berapa lama kami menyimpannya', ul: [
       `Swafoto: ${photos}, kemudian dipadam secara automatik.`,
-      `Rekod kehadiran (masa, waktu bekerja dan lokasi): ${records}. HR menetapkan tempoh ini untuk merangkumi rekod pekerjaan dan gaji yang dikehendaki oleh undang-undang.`,
+      `Rekod kehadiran dan cuti, termasuk dokumen yang dilampirkan: ${records}. HR menetapkan tempoh ini untuk merangkumi rekod pekerjaan dan gaji yang dikehendaki oleh undang-undang.`,
       'Kuki log masuk: 30 hari. Rekod log masuk gagal: 1 hari.',
     ] },
     { h: '9. Bagaimana kami melindunginya', p: ['Data disulitkan semasa dihantar. Swafoto disimpan dalam storan peribadi dan hanya ditunjukkan kepada HR melalui pautan yang tamat tempoh selepas satu jam. Kata laluan disimpan dalam bentuk hash. Hanya pentadbir HR boleh membuka bahagian pentadbir. Jika pelanggaran data berkemungkinan menyebabkan kemudaratan yang ketara kepada anda, kami akan memaklumkan Pesuruhjaya Perlindungan Data Peribadi dan anda, seperti yang dikehendaki oleh undang-undang.'] },

@@ -145,6 +145,7 @@ fieldset.days{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap
 .leave-card .leave-act{grid-column:1/-1}
 .leave-doc{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in}
 tr.hit td,.leave-card.hit{background:#fff8e6}
+.card.full{grid-column:1/-1}
 .site-row{border-left:3px solid transparent;padding-left:8px;margin-top:10px} .site-row.on{border-left-color:var(--red)}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:12px 0 0;font-size:.88rem}
 .facts dt{color:var(--muted)} .facts dd{margin:0;overflow-wrap:anywhere}

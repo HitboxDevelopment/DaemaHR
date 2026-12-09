@@ -222,6 +222,21 @@ try {
   assert.strictEqual((await add({ emp_no: 'D6' })).r.status, 400);
   assert.strictEqual((await call('/api/admin/employees', { method: 'POST', body: '{"emp_no":"D7","name":"Y"}' }, emp2)).r.status, 403);
 
+  // admin changes own password: needs the current one, signs out other sessions, rate-limited
+  const chpw = (sid, body) => call('/api/admin/password', { method: 'POST', body: JSON.stringify(body) }, sid);
+  assert.strictEqual((await chpw(emp2, { current: 'x', next: 'new-admin-pw-1' })).r.status, 403, 'employees cannot use it');
+  assert.strictEqual((await chpw(admin, { current: 'admin-test-pw', next: 'short' })).r.status, 400);
+  assert.strictEqual((await chpw(admin, { current: 'wrong', next: 'new-admin-pw-1' })).r.status, 403);
+  const changed = await chpw(admin, { current: 'admin-test-pw', next: 'new-admin-pw-1' });
+  assert.strictEqual(changed.r.status, 200);
+  assert.ok(changed.sid && changed.sid !== admin, 'session is reissued');
+  assert.strictEqual((await call('/api/admin/stats', {}, admin)).r.status, 401, 'old admin session is signed out');
+  assert.strictEqual((await call('/api/admin/stats', {}, changed.sid)).r.status, 200);
+  assert.strictEqual(await login('admin', 'admin-test-pw'), undefined);
+  const admin2 = await login('admin', 'new-admin-pw-1'); assert.ok(admin2);
+  for (let i = 0; i < 5; i++) await chpw(admin2, { current: 'wrong', next: 'another-pw-22' });
+  assert.strictEqual((await chpw(admin2, { current: 'new-admin-pw-1', next: 'another-pw-22' })).r.status, 429, 'guessing is rate-limited');
+
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }
 finally { process.kill(-srv.pid); storage.close(); await pg.end(); }

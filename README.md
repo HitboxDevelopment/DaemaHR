@@ -56,7 +56,7 @@ Each selfie is about 50 KB, so Supabase's free 1 GB holds roughly 20,000 photos.
    - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: Project Settings → API (the service-role key is a server secret)
 2. **Vercel**: import the repo and add the environment variables from `.env.example`. Also set `ADMIN_PASSWORD`, and `CRON_SECRET` (generate one with `openssl rand -hex 32`). Vercel uses `CRON_SECRET` to authenticate the nightly cleanup. Functions run in `sin1` (Singapore).
 3. Add the domain `daema.hr.hitbox.my` in Vercel → Domains and point a CNAME to `cname.vercel-dns.com`. HTTPS is automatic, and the camera and GPS require it.
-4. Open the site and sign in as `admin` with `ADMIN_PASSWORD`. The password only takes effect when the database has no admin yet; change it later from the database if needed.
+4. Open the site and sign in as `admin` with `ADMIN_PASSWORD`. The password only takes effect when the database has no admin yet (the app refuses to start without it). Change it under **Admin → Settings → Admin password**, then delete `ADMIN_PASSWORD` from Vercel.
 
 ## Develop
 

@@ -83,14 +83,14 @@ async function init() {
     await tx`SELECT pg_advisory_xact_lock(424242)`; // several cold-starting instances may race to migrate
     if (await schemaVersion(tx) === SCHEMA_VERSION) return;
     await tx.unsafe(SCHEMA);
-    let pw: string | undefined;
     if (!(await tx`SELECT 1 FROM hr.users WHERE role = 'admin'`).length) {
-      pw = process.env.ADMIN_PASSWORD || randomPassword();
+      // From the environment only: a generated password would have to be logged, and logs are no place for credentials.
+      const pw = process.env.ADMIN_PASSWORD ?? '';
+      if (pw.length < 10) throw new Error('Set ADMIN_PASSWORD (at least 10 characters) to create the first admin account');
       await tx`INSERT INTO hr.users(emp_no, name, role, pass) VALUES ('admin', 'Administrator', 'admin', ${hash(pw)})`;
     }
     await ensureBucket(); // inside the transaction: if it fails, everything rolls back and the next request retries
     await tx`INSERT INTO hr.settings VALUES ('schema_version', ${SCHEMA_VERSION}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
-    if (pw) console.log(`[daema-hr] Created admin account -> ID: admin  password: ${pw}`);
   });
 }
 

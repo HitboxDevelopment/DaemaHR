@@ -39,6 +39,39 @@ function Retention({ id, title, help, label: what, presets, current, min, field,
   );
 }
 
+/** Admin changes their own password; other sessions are signed out by the server. */
+function PasswordCard() {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget, f = new FormData(form);
+    if (f.get('next') !== f.get('again')) return setMsg({ ok: false, text: 'The new passwords do not match.' });
+    setBusy(true); setMsg(null);
+    try {
+      await post('/api/admin/password', { current: f.get('current'), next: f.get('next') });
+      form.reset();
+      setMsg({ ok: true, text: 'Password changed. Other devices have been signed out.' });
+    } catch (err) { setMsg({ ok: false, text: (err as Error).message }); }
+    setBusy(false);
+  }
+  return (
+    <form className="card" onSubmit={submit}>
+      <h3>Admin password</h3>
+      <p className="muted small">At least 10 characters. Changing it signs out every other device using this admin account.</p>
+      <input type="text" name="username" autoComplete="username" value="admin" readOnly hidden />
+      <div className="field"><label htmlFor="pw-cur">Current password</label>
+        <input id="pw-cur" name="current" type="password" autoComplete="current-password" required /></div>
+      <div className="field"><label htmlFor="pw-new">New password</label>
+        <input id="pw-new" name="next" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></div>
+      <div className="field"><label htmlFor="pw-again">New password again</label>
+        <input id="pw-again" name="again" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></div>
+      <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
+      {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</div>}
+    </form>
+  );
+}
+
 export function SettingsPanel() {
   const [s, setS] = useState<S | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
@@ -59,6 +92,7 @@ export function SettingsPanel() {
   return (
     <section className="grid two">
       <SitesCard />
+      <PasswordCard />
       <Retention id="ret" title="Selfie photo retention" field="retentionDays" label="Delete photos after" presets={PRESETS} min={1}
         current={s?.retentionDays} act={act} busy={busy} msg={msg}
         help="Check-in photos older than this are deleted automatically every night (3:00 am). Attendance times, hours and locations follow the setting below."

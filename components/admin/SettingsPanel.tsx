@@ -75,7 +75,15 @@ function PasswordCard() {
   );
 }
 
+const CATS = [
+  { key: 'work', label: 'Workplace' }, { key: 'leave', label: 'Leave' },
+  { key: 'data', label: 'Data & storage' }, { key: 'account', label: 'Account' },
+];
+
 export function SettingsPanel() {
+  const [cat, setCat] = useState('work');
+  useEffect(() => { const h = location.hash.slice(1); if (CATS.some(c => c.key === h)) setCat(h); }, []);
+  const pick = (k: string) => { setCat(k); history.replaceState(null, '', '#' + k); };
   const [s, setS] = useState<S | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
@@ -94,31 +102,22 @@ export function SettingsPanel() {
   const date = (ts: number | null | undefined) => ts ? new Date(ts).toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 
   return (
-    <section className="grid two">
-      {msg?.at === 'load' && <div className="msg show err" style={{ gridColumn: '1 / -1' }}>Could not load settings: {msg.text}</div>}
-      <SitesCard />
-      <WorkRulesCard rules={s?.workRules} busy={busy} save={r => act({ workRules: r }, () => 'Saved.')} note={<Note msg={msg} at="workRules" />} />
-      <LeaveTypesCard types={s?.leaveTypes} busy={busy} save={t => act({ leaveTypes: t }, () => 'Saved.')} note={<Note msg={msg} at="leaveTypes" />} />
-      <PasswordCard />
-      <Retention id="ret" title="Selfie photo retention" field="retentionDays" label="Delete photos after" presets={PRESETS} min={1}
-        current={s?.retentionDays} act={act} busy={busy} msg={msg}
-        help="Check-in photos older than this are deleted automatically every night (3:00 am). Attendance times, hours and locations follow the setting below."
-        warn={d => `Selfie photos older than ${label(d)} will be permanently deleted tonight. Continue?`} />
-      <Retention id="att" title="Attendance record retention" field="attendanceDays" label="Delete attendance records after"
-        presets={[365, 730, 1095, 2190, 2555, 0]} min={s?.minAttendanceDays ?? 365} current={s?.attendanceDays} act={act} busy={busy} msg={msg}
-        help={<>Check-in and check-out records (times, hours, locations and their photos) older than this are permanently deleted every night.
-          Keep them at least as long as the law requires for employment and payroll records. Your choice is shown to staff in the privacy notice.
-          Oldest record: <b>{date(s?.oldestPunch)}</b>.</>}
-        warn={d => `Attendance records older than ${label(d)} (times, hours, locations and photos) will be permanently deleted tonight and can't be recovered. Continue?`} />
-      <div className="card">
-        <h3>Clean up now</h3>
-        <p className="muted small">Runs tonight's cleanup immediately, using the settings above.</p>
-        <button className="btn ghost" disabled={busy || (!s?.retentionDays && !s?.attendanceDays)}
-          onClick={() => confirm('Delete everything past its retention period now? This cannot be undone.') &&
-            act({ cleanNow: true }, r => `Cleanup done: ${r.photosDeleted} photo${r.photosDeleted === 1 ? '' : 's'} and ${r.punchesDeleted} attendance record${r.punchesDeleted === 1 ? '' : 's'} deleted.`)}>
-          {busy ? 'Working…' : 'Clean up now'}</button>
-        <Note msg={msg} at="cleanNow" />
+    <section className="grid">
+      <div className="seg" role="tablist" aria-label="Settings categories">
+        {CATS.map(c => (
+          <button key={c.key} role="tab" aria-selected={cat === c.key} className={cat === c.key ? 'on' : ''} onClick={() => pick(c.key)}>{c.label}</button>
+        ))}
       </div>
+      {msg?.at === 'load' && <div className="msg show err">Could not load settings: {msg.text}</div>}
+      <div className="grid two" role="tabpanel" aria-label={CATS.find(c => c.key === cat)!.label}>
+      {cat === 'work' && <>
+      <SitesCard />
+      <WorkRulesCard full rules={s?.workRules} busy={busy} save={r => act({ workRules: r }, () => 'Saved.')} note={<Note msg={msg} at="workRules" />} />
+      </>}
+      {cat === 'leave' && <>
+      <LeaveTypesCard types={s?.leaveTypes} busy={busy} save={t => act({ leaveTypes: t }, () => 'Saved.')} note={<Note msg={msg} at="leaveTypes" />} />
+      </>}
+      {cat === 'data' && <>
       <div className="card"><h3>Photo storage</h3>
         {s?.bytes != null && <>
           <div className="clock" style={{ fontSize: '1.8rem' }}>{mb(s.bytes)} <span className="muted small">of 1 GB free plan</span></div>
@@ -132,6 +131,30 @@ export function SettingsPanel() {
         </div>
         <p className="muted small" style={{ marginTop: 12 }}>Photos are kept in a private Supabase Storage bucket and served through its CDN using links that expire after an hour.
           Each selfie is about 50 KB, so the free 1 GB holds roughly 20,000 photos.</p>
+      </div>
+      <div className="card">
+        <h3>Clean up now</h3>
+        <p className="muted small">Runs tonight's cleanup immediately, using the settings above.</p>
+        <button className="btn ghost" disabled={busy || (!s?.retentionDays && !s?.attendanceDays)}
+          onClick={() => confirm('Delete everything past its retention period now? This cannot be undone.') &&
+            act({ cleanNow: true }, r => `Cleanup done: ${r.photosDeleted} photo${r.photosDeleted === 1 ? '' : 's'} and ${r.punchesDeleted} attendance record${r.punchesDeleted === 1 ? '' : 's'} deleted.`)}>
+          {busy ? 'Working…' : 'Clean up now'}</button>
+        <Note msg={msg} at="cleanNow" />
+      </div>
+      <Retention id="ret" title="Selfie photo retention" field="retentionDays" label="Delete photos after" presets={PRESETS} min={1}
+        current={s?.retentionDays} act={act} busy={busy} msg={msg}
+        help="Check-in photos older than this are deleted automatically every night (3:00 am). Attendance times, hours and locations follow the setting below."
+        warn={d => `Selfie photos older than ${label(d)} will be permanently deleted tonight. Continue?`} />
+      <Retention id="att" title="Attendance record retention" field="attendanceDays" label="Delete attendance records after"
+        presets={[365, 730, 1095, 2190, 2555, 0]} min={s?.minAttendanceDays ?? 365} current={s?.attendanceDays} act={act} busy={busy} msg={msg}
+        help={<>Check-in and check-out records (times, hours, locations and their photos) older than this are permanently deleted every night.
+          Keep them at least as long as the law requires for employment and payroll records. Your choice is shown to staff in the privacy notice.
+          Oldest record: <b>{date(s?.oldestPunch)}</b>.</>}
+        warn={d => `Attendance records older than ${label(d)} (times, hours, locations and photos) will be permanently deleted tonight and can't be recovered. Continue?`} />
+      </>}
+      {cat === 'account' && <>
+      <PasswordCard />
+      </>}
       </div>
     </section>
   );

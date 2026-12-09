@@ -5,16 +5,16 @@ import type { Holiday, WorkRules } from '@/lib/hr';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Work start, break, working days and holidays: what "Absent", "Late" and "Actual" mean in the transactions report. */
-export function WorkRulesCard({ rules, save, busy, note }: {
-  rules?: WorkRules; save: (r: WorkRules) => void; busy: boolean; note: React.ReactNode;
+export function WorkRulesCard({ rules, save, busy, note, full }: {
+  full?: boolean; rules?: WorkRules; save: (r: WorkRules) => void; busy: boolean; note: React.ReactNode;
 }) {
   const [r, setR] = useState<WorkRules | null>(null);
   useEffect(() => { if (rules) setR(rules); }, [rules]);
-  if (!r) return <div className="card"><h3>Working hours &amp; holidays</h3><p className="muted small">Loading…</p></div>;
+  if (!r) return <div className={`card ${full ? 'full' : ''}`}><h3>Working hours &amp; holidays</h3><p className="muted small">Loading…</p></div>;
   const setHoliday = (i: number, h: Partial<Holiday>) => setR({ ...r, holidays: r.holidays.map((x, j) => j === i ? { ...x, ...h } : x) });
 
   return (
-    <div className="card">
+    <div className={`card ${full ? 'full' : ''}`}>
       <h3>Working hours &amp; holidays</h3>
       <p className="muted small">Used by the Attendance Transactions report: check-ins after the start time count as <b>Late</b>,
         the break is deducted from <b>Actual</b>, and working days with no check-in show as <b>Absent</b> (holidays excepted).</p>

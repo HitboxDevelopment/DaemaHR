@@ -14,7 +14,7 @@ import postgres from 'postgres';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const FILES = path.join(ROOT, '.demo', 'files'); // photos taken during the demo
-const DB_PORT = 54340, STORE_PORT = 54341, PORT = Number(process.env.PORT) || 3100;
+const DB_PORT = 54340, STORE_PORT = 54341, PORT = Number(process.env.PORT) || 6767;
 const CONTAINER = 'daemahr-demo', IMAGE = 'docker.io/library/postgres:17-alpine';
 const DB_URL = `postgres://postgres:demo@localhost:${DB_PORT}/postgres`;
 const KEY = 'demo-storage-key', BUCKET = 'selfies';
@@ -100,7 +100,11 @@ const store = http.createServer(async (req, res) => {
     }
     json(404, {});
   } catch (e) { console.error(e); res.writeHead(500).end(); }
-}).listen(STORE_PORT, '127.0.0.1');
+});
+await new Promise((ok, fail) => store.once('error', fail).listen(STORE_PORT, '127.0.0.1', ok)).catch(e => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${STORE_PORT} is in use: the demo is probably already running in another terminal. Stop it there (Ctrl+C) first.` : e.message);
+  process.exit(1);
+});
 
 // ---------- the app ----------
 if (args.has('--build') || !fs.existsSync(path.join(ROOT, '.next', 'BUILD_ID'))) {
@@ -114,6 +118,7 @@ const env = {
   APP_URL: `http://localhost:${PORT}`, DEMO: '1',
 };
 const app = spawn('npx', ['next', 'start', '-p', String(PORT)], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'inherit'] });
+process.on('exit', () => app.kill('SIGTERM')); // never leave the app running without this script
 await new Promise((ok, fail) => {
   app.stdout.on('data', d => /Ready|started server/i.test(d) && ok());
   app.on('exit', code => fail(new Error(`The app exited (${code}). Is port ${PORT} free? Try PORT=3200 npm run demo`)));

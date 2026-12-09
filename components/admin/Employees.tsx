@@ -39,6 +39,7 @@ export function Employees() {
               aria-label={`${e.name} is field staff`} /> {e.field ? 'Yes' : 'No'}</label></td>
             <td style={{ whiteSpace: 'nowrap' }}>
               <a className="btn ghost sm" href={`/admin/employee/${e.id}/edit`}>Edit</a>{' '}
+              {!e.active && <><a className="btn ghost sm danger" href={`/admin/employee/${e.id}/edit#delete`}>Delete</a>{' '}</>}
               <button className="btn ghost sm" onClick={() => (e.active ? confirm(`Deactivate ${e.name}? They will be signed out and can't sign in until reactivated.`) : true) && update(e, { active: !e.active })}>{e.active ? 'Deactivate' : 'Activate'}</button>
             </td>
           </tr>

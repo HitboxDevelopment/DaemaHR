@@ -15,9 +15,13 @@ export function EmployeeForm({ id }: { id?: string }) {
   const [pw, setPw] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string; pw?: string; newId?: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [del, setDel] = useState(''); // typed employee ID to confirm deletion
 
   useEffect(() => {
-    if (id) api<E>(`/api/admin/employees/${id}`).then(x => { setSaved(x); setE(x); }).catch(err => setMsg({ ok: false, text: (err as Error).message }));
+    if (id) api<E>(`/api/admin/employees/${id}`).then(x => {
+      setSaved(x); setE(x);
+      if (location.hash === '#delete') setTimeout(() => document.getElementById('delete')?.scrollIntoView({ block: 'center' }), 50); // rendered after load
+    }).catch(err => setMsg({ ok: false, text: (err as Error).message }));
   }, [id]);
 
   async function submit(ev: React.FormEvent) {
@@ -49,6 +53,16 @@ export function EmployeeForm({ id }: { id?: string }) {
       setMsg({ ok: true, text: 'Password reset. They need to sign in again.', pw: r.password ?? undefined });
     } catch (err) { setMsg({ ok: false, text: (err as Error).message }); }
     setBusy(false);
+  }
+
+  async function remove() {
+    if (!confirm(`Permanently delete ${saved!.name}? This can't be undone.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api<{ punches: number; files: number }>(`/api/admin/employees/${id}`, { method: 'DELETE', body: JSON.stringify({ confirm: del }) });
+      alert(`${saved!.name} deleted, with ${r.punches} check-ins and ${r.files} photos and documents.`);
+      location.href = '/admin?tab=emps';
+    } catch (err) { setMsg({ ok: false, text: (err as Error).message }); setBusy(false); }
   }
 
   const set = (k: keyof typeof BLANK) => (ev: React.ChangeEvent<HTMLInputElement>) =>
@@ -105,6 +119,18 @@ export function EmployeeForm({ id }: { id?: string }) {
               <button type="button" className="btn ghost" disabled={busy} onClick={() => resetPw(true)}>Generate a password</button>
               <button type="button" className="btn" disabled={busy || pw.length < 6} onClick={() => resetPw(false)}>Set this password</button>
             </div>
+          </div>
+        )}
+
+        {id && saved && !saved.active && (
+          <div className="card danger" id="delete">
+            <h3>Delete employee</h3>
+            <p className="small">Permanently deletes <b>{saved.name}</b> and everything about them: check-ins, selfies, checkpoints, leave and medical documents.
+              They disappear from all reports, including past months. <b>This can&apos;t be undone.</b></p>
+            <p className="muted small">To keep their history for payroll or records, leave them inactive instead. Export their attendance first if you need a copy.</p>
+            <div className="field"><label htmlFor="f-del">Type their employee ID (<span className="mono">{saved.emp_no}</span>) to confirm</label>
+              <input id="f-del" autoComplete="off" value={del} onChange={ev => setDel(ev.target.value)} /></div>
+            <button type="button" className="btn danger" disabled={busy || del.trim() !== saved.emp_no} onClick={remove}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
           </div>
         )}
       </main>

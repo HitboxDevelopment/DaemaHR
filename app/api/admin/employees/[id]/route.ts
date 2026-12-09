@@ -1,4 +1,5 @@
 import { db, hash, randomPassword } from '@/lib/db';
+import { deletePhotos } from '@/lib/storage';
 import { apiUser, bad } from '@/lib/auth';
 
 async function target(params: Promise<{ id: string }>) {
@@ -46,4 +47,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (active === false || password) await sql`DELETE FROM hr.sessions WHERE user_id = ${u.id}`; // force re-login
   return Response.json({ ok: true, password: body.password === true ? password : null }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** Permanently delete an inactive employee with all their check-ins, leave, selfies and documents. Body: { confirm: their employee ID }. */
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const me = await apiUser('admin');
+  if (me instanceof Response) return me;
+  const u = await target(params);
+  if (!u) return bad('Not found', 404);
+  if (u.active) return bad('Deactivate this employee first', 409);
+  const { confirm } = await req.json().catch(() => ({}));
+  if (String(confirm ?? '').trim() !== u.emp_no) return bad(`Type the employee ID (${u.emp_no}) to confirm`);
+  const sql = await db();
+  const files = (await sql<{ f: string }[]>`
+    SELECT photo AS f FROM hr.punches WHERE user_id = ${u.id} AND photo IS NOT NULL
+    UNION ALL SELECT attachment FROM hr.leaves WHERE user_id = ${u.id} AND attachment IS NOT NULL`).map(r => r.f);
+  // files first: if storage fails, the rows stay and HR can retry; the other way round would orphan the selfies
+  for (let i = 0; i < files.length; i += 500) await deletePhotos(files.slice(i, i + 500));
+  const [{ punches }] = await sql`SELECT count(*)::int AS punches FROM hr.punches WHERE user_id = ${u.id}`;
+  await sql`DELETE FROM hr.users WHERE id = ${u.id}`; // sessions, punches and leave go with it (ON DELETE CASCADE)
+  console.log(`employee ${u.emp_no} (#${u.id}) deleted by ${me.emp_no}: ${punches} check-ins, ${files.length} files`);
+  return Response.json({ ok: true, punches, files: files.length });
 }

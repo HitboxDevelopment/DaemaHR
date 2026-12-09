@@ -441,6 +441,20 @@ try {
   assert.match(gen, /^[\w-]{8}$/);
   assert.strictEqual((await call('/api/login', { method: 'POST', body: JSON.stringify({ emp_no: 'E10', password: gen }) })).r.status, 200, 'signs in with new ID and password');
 
+  // delete employee: only when inactive, ID typed to confirm; takes their check-ins and photos with them
+  await pg`INSERT INTO hr.punches (user_id, type, ts, day, lat, lng, photo) VALUES (${ne.id}, 'in', 1, '2026-01-01', 3.1, 101.6, 'del_me.jpg')`;
+  objects.set('del_me.jpg', Buffer.from('x'));
+  const delE = confirm => call(`/api/admin/employees/${ne.id}`, { method: 'DELETE', body: JSON.stringify({ confirm }) }, admin2);
+  assert.strictEqual((await delE('E10')).r.status, 409, 'active employees cannot be deleted');
+  await ed({ active: false });
+  assert.strictEqual((await delE('E1')).r.status, 400, 'wrong ID typed');
+  assert.strictEqual((await call(`/api/admin/employees/${ne.id}`, { method: 'DELETE', body: '{"confirm":"E10"}' }, emp2)).r.status, 403, 'HR only');
+  const gone = await delE('E10');
+  assert.deepStrictEqual([gone.r.status, gone.body.punches, gone.body.files], [200, 1, 1]);
+  assert.strictEqual(objects.has('del_me.jpg'), false, 'selfie deleted from storage');
+  assert.strictEqual((await pg`SELECT COUNT(*)::int n FROM hr.punches WHERE user_id = ${ne.id}`)[0].n, 0);
+  assert.strictEqual((await call(`/api/admin/employees/${ne.id}`, {}, admin2)).r.status, 404);
+
   console.log('All checks passed');
 } catch (e) { console.error(e); process.exitCode = 1; }
 finally { process.kill(-srv.pid); storage.close(); await pg.end(); }

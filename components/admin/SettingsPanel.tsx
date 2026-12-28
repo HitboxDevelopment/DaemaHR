@@ -46,6 +46,8 @@ function Retention({ id, title, help, label: what, presets, current, min, field,
 function PasswordCard() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const type = show ? 'text' : 'password';
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget, f = new FormData(form);
@@ -64,11 +66,12 @@ function PasswordCard() {
       <p className="muted small">At least 10 characters. Changing it signs out every other device using this admin account.</p>
       <input type="text" name="username" autoComplete="username" value="admin" readOnly hidden />
       <div className="field"><label htmlFor="pw-cur">Current password</label>
-        <input id="pw-cur" name="current" type="password" autoComplete="current-password" required /></div>
+        <input id="pw-cur" name="current" type={type} autoComplete="current-password" required /></div>
       <div className="field"><label htmlFor="pw-new">New password</label>
-        <input id="pw-new" name="next" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></div>
+        <input id="pw-new" name="next" type={type} autoComplete="new-password" minLength={10} maxLength={200} required /></div>
       <div className="field"><label htmlFor="pw-again">New password again</label>
-        <input id="pw-again" name="again" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></div>
+        <input id="pw-again" name="again" type={type} autoComplete="new-password" minLength={10} maxLength={200} required /></div>
+      <label className="check" style={{ margin: '0 0 14px' }}><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> <span>Show passwords</span></label>
       <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
       {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</div>}
     </form>

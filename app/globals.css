@@ -208,3 +208,5 @@ table.tx tr.absent td{color:#b3261e} table.tx td.late{color:var(--warn);font-wei
 .success-card.notice ul{padding-left:0;list-style:none;font-size:.9rem}
 .success-card.notice li{margin:0 0 10px}
 @media(prefers-reduced-motion:reduce){.success,.success-card{animation:none}}
+/* Chrome only enables its permission buttons with solid, high-contrast, normal-size styling */
+.reask{display:block;width:fit-content;margin:10px auto;padding:12px 20px;font-size:1rem;color:#fff;background-color:#1d2320;border-radius:var(--radius)}

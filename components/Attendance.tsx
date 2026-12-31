@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
 import { EMP_TABS, goTab } from './LeaveApp';
 import { api, post, fmtTime, signOut } from '@/lib/client';
@@ -32,6 +32,11 @@ function toJpeg(src: CanvasImageSource, w: number, h: number, name: string) {
   return c.toDataURL('image/jpeg', 0.75);
 }
 
+/** Chrome's own permission buttons, where the browser has them. After someone taps Block, Chrome ignores normal requests,
+ *  but tapping one of these brings its Allow popup back. (Not <usermedia>: it wants the microphone too, which this site blocks.) */
+const canReask = (k: 'cam' | 'geo') => (k === 'cam' ? 'HTMLCameraElement' : 'HTMLGeolocationElement') in window;
+const ReaskButton = ({ k }: { k: 'cam' | 'geo' }) => createElement(k === 'cam' ? 'camera' : 'geolocation', { className: 'reask' });
+
 export function Attendance({ user }: { user: User }) {
   const [now, setNow] = useState<Date | null>(null);
   const [today, setToday] = useState<P[]>([]);
@@ -60,6 +65,7 @@ export function Attendance({ user }: { user: User }) {
     setCamOk(null);
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false });
+      stream.current?.getTracks().forEach(t => t.stop());
       stream.current = s;
       if (video.current) video.current.srcObject = s;
       setCamOk(true);
@@ -87,6 +93,19 @@ export function Attendance({ user }: { user: User }) {
 
     stopSensors.current = () => { if (watch != null) navigator.geolocation.clearWatch(watch); stream.current?.getTracks().forEach(t => t.stop()); };
   }, [startCamera]);
+
+  // Allowed after a refusal, by Chrome's button or in the settings: start again without a reload
+  useEffect(() => {
+    const names = [denied.cam && 'camera', denied.geo && 'geolocation'].filter(Boolean) as PermissionName[];
+    const seen: PermissionStatus[] = [];
+    let gone = false;
+    for (const name of names) navigator.permissions?.query({ name }).then(p => {
+      if (gone) return;
+      seen.push(p);
+      p.onchange = () => { if (p.state === 'granted') { stopSensors.current(); startSensors(); } };
+    }).catch(() => {}); // browser can't report this one; the reload button still works
+    return () => { gone = true; seen.forEach(p => { p.onchange = null; }); };
+  }, [denied, startSensors]);
 
   useEffect(() => {
     setNow(new Date());
@@ -153,6 +172,7 @@ export function Attendance({ user }: { user: User }) {
     setShot('');
   }
 
+  const reask = (denied.cam && canReask('cam')) || (denied.geo && canReask('geo'));
   const last = today.filter(p => p.type !== 'checkpoint').at(-1); // checkpoints don't change checked-in / out
   const next = last?.type === 'in' ? 'out' : 'in';
 
@@ -260,13 +280,22 @@ export function Attendance({ user }: { user: User }) {
           <div className="success-card notice">
             <h2 id="ask-title">Please allow {denied.cam && denied.geo ? 'camera and location' : denied.cam ? 'camera' : 'location'}
               <span className="muted small" lang="ms">Sila benarkan {denied.cam && denied.geo ? 'kamera dan lokasi' : denied.cam ? 'kamera' : 'lokasi'}</span></h2>
-            <p className="small">You need {denied.cam && denied.geo ? 'both' : 'this'} to check in. Tap the button, then tap <b>Allow</b>.
+            <p className="small">You need {denied.cam && denied.geo ? 'both' : 'this'} to check in. Tap {denied.cam && denied.geo && reask ? 'each button' : 'the button'}, then tap <b>Allow</b>.
               <span className="muted" lang="ms"> Tekan butang di bawah, kemudian tekan Benarkan.</span></p>
-            <p className="small"><b>Not asked?</b> Your browser is blocking it. Tap the icon next to the web address, open <b>Permissions</b> and allow it.
-              Also check that your browser is allowed to use it in your phone settings. Then tap the button again.
-              <span className="muted" lang="ms"> Tidak ditanya? Benarkan dalam tetapan pelayar dan telefon anda, kemudian tekan butang sekali lagi.</span></p>
+            {denied.cam && canReask('cam') && <ReaskButton k="cam" />}
+            {denied.geo && canReask('geo') && <ReaskButton k="geo" />}
+            <p className="small"><b>No popup?</b> Your browser has blocked it:
+              <span className="muted" lang="ms"> Tiada pertanyaan? Pelayar anda telah menyekatnya:</span></p>
+            <ol className="small">
+              <li>Tap the icon to the left of the web address, then <b>Permissions</b>.
+                <span className="muted" lang="ms"> Tekan ikon di kiri alamat web, kemudian Kebenaran.</span></li>
+              <li>Turn on <b>{denied.cam && denied.geo ? 'Camera and Location' : denied.cam ? 'Camera' : 'Location'}</b>. If it is missing, tap <b>Reset permissions</b>.
+                <span className="muted" lang="ms"> Hidupkan, atau tetapkan semula kebenaran.</span></li>
+              <li>Come back here and tap the button below.
+                <span className="muted" lang="ms"> Kembali ke sini dan tekan butang di bawah.</span></li>
+            </ol>
             {/* reload, not a retry in place: Safari and Firefox only ask again on a fresh page */}
-            <button className="btn block punch" autoFocus onClick={() => location.reload()}>Ask again · Minta sekali lagi</button>
+            <button className={`btn block ${reask ? 'ghost' : 'punch'}`} onClick={() => location.reload()}>{reask ? 'Reload page · Muat semula' : 'Ask again · Minta sekali lagi'}</button>
             <button type="button" className="linkbtn" style={{ display: 'block', margin: '10px auto 0' }} onClick={() => setAskAgain(false)}>Not now · Bukan sekarang</button>
           </div>
         </div>

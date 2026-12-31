@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Shell } from './Shell';
 import { EMP_TABS, goTab } from './LeaveApp';
 import { api, post, fmtTime, signOut } from '@/lib/client';
-import { checkinId, fmtDist, NOTICE_VERSION, type PunchType, type SiteMatch } from '@/lib/hr';
+import { cameraProblem, checkinId, fmtDist, NOTICE_VERSION, type PunchType, type SiteMatch } from '@/lib/hr';
 
 type User = { name: string; emp_no: string; department: string; field?: boolean };
 type P = { id: number; type: PunchType; ts: number; place?: string | null };
@@ -38,6 +38,7 @@ export function Attendance({ user }: { user: User }) {
   const [geo, setGeo] = useState<Geo | null>(null);
   const [geoErr, setGeoErr] = useState('');
   const [camOk, setCamOk] = useState<boolean | null>(null);
+  const [camErr, setCamErr] = useState('');
   const [shot, setShot] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -46,10 +47,22 @@ export function Attendance({ user }: { user: User }) {
   const [gate, setGate] = useState<'notice' | 'device' | null>(null);
   const [wait, setWait] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
   const stopSensors = useRef(() => {});
   const file = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => api<{ today: P[]; noticeAcked: boolean }>('/api/me').then(d => { setToday(d.today); return d; }), []);
+
+  // Live front camera; if unavailable we say why and fall back to the phone's native camera picker
+  const startCamera = useCallback(async () => {
+    setCamOk(null);
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false });
+      stream.current = s;
+      if (video.current) video.current.srcObject = s;
+      setCamOk(true);
+    } catch (e) { setCamErr(cameraProblem(navigator.mediaDevices ? (e as Error).name : 'Unsupported')); setCamOk(false); }
+  }, []);
 
   const startSensors = useCallback(() => {
     // GPS: keep a live fix so the punch is instant
@@ -60,15 +73,10 @@ export function Attendance({ user }: { user: User }) {
       e => setGeoErr(e.code === 1 ? 'Location blocked — allow location access in your browser settings' : 'Unable to get location, retrying…'),
       { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
 
-    // Camera: live front camera; if unavailable we fall back to the phone's native camera picker
-    let stream: MediaStream | undefined;
-    navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false })
-      .then(s => { stream = s; if (video.current) video.current.srcObject = s; setCamOk(true); })
-      .catch(() => setCamOk(false));
-    if (!navigator.mediaDevices) setCamOk(false);
+    startCamera();
 
-    stopSensors.current = () => { if (watch != null) navigator.geolocation.clearWatch(watch); stream?.getTracks().forEach(t => t.stop()); };
-  }, []);
+    stopSensors.current = () => { if (watch != null) navigator.geolocation.clearWatch(watch); stream.current?.getTracks().forEach(t => t.stop()); };
+  }, [startCamera]);
 
   useEffect(() => {
     setNow(new Date());
@@ -108,16 +116,22 @@ export function Attendance({ user }: { user: User }) {
       img.onerror = () => fail(new Error('Could not read the photo'));
       img.src = URL.createObjectURL(picked);
     };
+    f.oncancel = () => fail(new Error('No photo taken. A selfie is required. If your camera did not open, allow camera access for your browser in your phone settings, then try again.'));
+    // stays on screen if the browser silently refuses to open a camera (some in-app browsers send no event at all)
+    setMsg({ text: 'Opening your camera… If nothing opens, allow camera access or open this page in Chrome or Safari.', ok: true });
     f.click();
   });
 
   async function punch(checkpoint?: { place: string; note: string }) {
     if (!geo) return;
-    if (geo.accuracy > WEAK_GPS_M && !confirm(`Your location is only accurate to about ${fmtDist(geo.accuracy)}, so HR may see this ${checkpoint ? 'checkpoint' : 'check-in'} in the wrong place.\n\nFor a better fix, use your phone outdoors or near a window. Check in anyway?`)) return;
-    setBusy(true); setMsg(null);
+    setMsg(null);
     try {
       const v = video.current;
       const photo = camOk && v?.videoWidth ? toJpeg(v, v.videoWidth, v.videoHeight, user.name) : await fromPicker();
+      setMsg(null);
+      // asked after the photo: a dialog before it uses up the tap, and the browser then won't open the camera
+      if (geo.accuracy > WEAK_GPS_M && !confirm(`Your location is only accurate to about ${fmtDist(geo.accuracy)}, so HR may see this ${checkpoint ? 'checkpoint' : 'check-in'} in the wrong place.\n\nFor a better fix, use your phone outdoors or near a window. Check in anyway?`)) return;
+      setBusy(true); // not before the photo, or an unopened camera would leave the button stuck
       setShot(photo);
       const r = await post<P & { checkinId: string; site: SiteMatch | null }>('/api/punch', { lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy, photo, device: deviceId(), gpsAge: Date.now() - geo.at, checkpoint });
       setCp(null);
@@ -151,7 +165,9 @@ export function Attendance({ user }: { user: User }) {
             {shot && <img src={shot} alt="Your selfie" />}
             {!shot && camOk && <div className="ring" />}
             {camOk === null && <div className="hint">Starting camera…</div>}
-            {camOk === false && !shot && <div className="hint">Camera preview unavailable.<br />You will be asked to take a photo when you tap the button.</div>}
+            {camOk === false && !shot && <div className="hint"><div><b>Camera preview unavailable</b><br />{camErr}<br />
+              <button type="button" className="btn ghost sm" onClick={startCamera}>Try camera again</button><br />
+              Or tap {next === 'in' ? 'Check In' : 'Check Out'} to take a photo with your phone&apos;s camera.</div></div>}
           </div>
           <input ref={file} type="file" accept="image/*" capture="user" hidden />
 
@@ -192,7 +208,7 @@ export function Attendance({ user }: { user: User }) {
               <input id="cp-place" required maxLength={80} autoFocus value={cp.place} onChange={e => setCp({ ...cp, place: e.target.value })} placeholder="e.g. Senheng Bukit Tinggi" /></div>
             <div className="field"><label htmlFor="cp-note">Note <span className="muted">(optional)</span></label>
               <textarea id="cp-note" rows={2} maxLength={300} value={cp.note} onChange={e => setCp({ ...cp, note: e.target.value })} placeholder="e.g. Delivered brochures, met the manager" /></div>
-            {msg && <div className="msg show err" role="alert">{msg.text}</div>}
+            {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="alert">{msg.text}</div>}
             <button className="btn block punch" disabled={busy || !cp.place.trim()}>{busy ? 'Saving…' : 'Take selfie & log'}</button>
             <button type="button" className="linkbtn" style={{ display: 'block', margin: '10px auto 0' }} onClick={() => { setCp(null); setMsg(null); }}>Cancel</button>
           </form>

@@ -158,6 +158,14 @@ export function deviceLabel(ua: string | null | undefined) {
 /** Bump when the privacy notice changes materially: every employee is shown it again before their next check-in. */
 export const NOTICE_VERSION = '2026-12-09'; // bumped for leave applications and MC uploads
 
+/** Why the live camera did not start, from the getUserMedia error name ('Unsupported' when the browser has no camera API). */
+export const cameraProblem = (name: string) => ({
+  NotAllowedError: 'Camera access is blocked. Allow the camera for this site in your browser, and for the browser in your phone settings.',
+  NotFoundError: 'No camera was found on this device.',
+  NotReadableError: 'The camera is in use by another app. Close it (e.g. a video call).',
+  Unsupported: 'This browser cannot use the camera. Open this page in Chrome or Safari, not inside WhatsApp or another app.',
+} as Record<string, string>)[name] ?? `The camera could not start (${name}).`;
+
 /** Human-friendly check-in ID shown to staff and HR, e.g. CHK-000123; `parseCheckinId` accepts "CHK-123", "chk123" or "123". */
 export const checkinId = (id: number) => `CHK-${String(id).padStart(6, '0')}`;
 export const parseCheckinId = (q: string) => { const m = /^(?:chk-?)?0*(\d{1,15})$/i.exec(q.trim()); return m ? Number(m[1]) : null; };

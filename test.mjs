@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import postgres from 'postgres';
 import { summarize, parseCSV, toCSV, matchSite, auditPunches, cleanSites, deviceLabel, distanceM, NOTICE_VERSION,
   attendanceTransactions, cleanWorkRules, checkinId, parseCheckinId, DEFAULT_RULES,
-  leaveDays, cleanLeaveTypes, leaveId, parseLeaveId, parseHolidayFeed } from './lib/hr.ts';
+  leaveDays, cleanLeaveTypes, leaveId, parseLeaveId, parseHolidayFeed, cameraProblem } from './lib/hr.ts';
 
 assert.deepStrictEqual(parseCSV('a,b\r\n"x, ""y""",z\n'), [['a', 'b'], ['x, "y"', 'z']]);
 assert.strictEqual(toCSV([['=cmd()']]), "﻿'=cmd()");
@@ -62,6 +62,8 @@ assert.deepStrictEqual(codes([{ ...bp, id: 1, type: 'in', ts: 0, acc: 0, gps_age
 
 // check-in IDs and the monthly Attendance Transactions sheet
 assert.strictEqual(checkinId(123), 'CHK-000123');
+assert.match(cameraProblem('NotAllowedError'), /blocked/);
+assert.match(cameraProblem('AbortError'), /could not start \(AbortError\)/);
 assert.deepStrictEqual(['CHK-000123', 'chk123', ' 123 ', 'CHK-x', '2026-11-03'].map(parseCheckinId), [123, 123, 123, null, null]);
 assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, start: '25:00' }), 'string');
 assert.strictEqual(typeof cleanWorkRules({ ...DEFAULT_RULES, workDays: [] }), 'string');

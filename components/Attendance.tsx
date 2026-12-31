@@ -39,6 +39,8 @@ export function Attendance({ user }: { user: User }) {
   const [geoErr, setGeoErr] = useState('');
   const [camOk, setCamOk] = useState<boolean | null>(null);
   const [camErr, setCamErr] = useState('');
+  const [denied, setDenied] = useState({ cam: false, geo: false }); // permissions refused by the person, browser or phone
+  const [askAgain, setAskAgain] = useState(true); // false after "Not now", until they next need the permission
   const [shot, setShot] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -61,7 +63,12 @@ export function Attendance({ user }: { user: User }) {
       stream.current = s;
       if (video.current) video.current.srcObject = s;
       setCamOk(true);
-    } catch (e) { setCamErr(cameraProblem(navigator.mediaDevices ? (e as Error).name : 'Unsupported')); setCamOk(false); }
+      setDenied(x => ({ ...x, cam: false }));
+    } catch (e) {
+      const why = navigator.mediaDevices ? (e as Error).name : 'Unsupported';
+      setCamErr(cameraProblem(why)); setCamOk(false);
+      if (why === 'NotAllowedError') { setDenied(x => ({ ...x, cam: true })); setAskAgain(true); }
+    }
   }, []);
 
   const startSensors = useCallback(() => {
@@ -69,8 +76,11 @@ export function Attendance({ user }: { user: User }) {
     let watch: number | undefined;
     if (!navigator.geolocation) setGeoErr('Location is not supported on this device');
     else watch = navigator.geolocation.watchPosition(
-      p => { setGeo({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy, at: p.timestamp }); setGeoErr(''); },
-      e => setGeoErr(e.code === 1 ? 'Location blocked — allow location access in your browser settings' : 'Unable to get location, retrying…'),
+      p => { setGeo({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy, at: p.timestamp }); setGeoErr(''); setDenied(x => x.geo ? { ...x, geo: false } : x); },
+      e => {
+        setGeoErr(e.code === 1 ? 'Location blocked — allow location access in your browser settings' : 'Unable to get location, retrying…');
+        if (e.code === 1) { setGeo(null); setDenied(x => ({ ...x, geo: true })); setAskAgain(true); }
+      },
       { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
 
     startCamera();
@@ -123,7 +133,7 @@ export function Attendance({ user }: { user: User }) {
   });
 
   async function punch(checkpoint?: { place: string; note: string }) {
-    if (!geo) return;
+    if (!geo) { setAskAgain(true); if (checkpoint) setMsg({ text: geoErr || 'Getting your location…', ok: false }); return; } // location refused: ask again
     setMsg(null);
     try {
       const v = video.current;
@@ -178,7 +188,7 @@ export function Attendance({ user }: { user: User }) {
               : `Location ready (±${Math.round(geo.accuracy)} m)`)}</span>
           </div>
           {msg && <div className={`msg show ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</div>}
-          <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={!geo || busy || !!gate} onClick={() => punch()}>
+          <button className={`btn block punch ${next === 'out' ? 'alt' : ''}`} disabled={(!geo && !denied.geo) || busy || !!gate} onClick={() => punch()}>
             {busy && !cp ? 'Saving…' : next === 'in' ? 'Check In' : 'Check Out'}
           </button>
           {user.field && (next === 'out'
@@ -242,6 +252,22 @@ export function Attendance({ user }: { user: User }) {
             <p className="muted small" style={{ margin: '8px 0 0' }}>Don&apos;t want to? Talk to HR about another way to record attendance.
               <span lang="ms"> Tidak mahu? Berbincang dengan HR.</span></p>
             <p className="small" style={{ margin: '6px 0 0' }}><button type="button" className="linkbtn" onClick={signOut}>Sign out · Log keluar</button></p>
+          </div>
+        </div>
+      )}
+      {!gate && !done && !cp && askAgain && (denied.cam || denied.geo) && (
+        <div className="success" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+          <div className="success-card notice">
+            <h2 id="ask-title">Please allow {denied.cam && denied.geo ? 'camera and location' : denied.cam ? 'camera' : 'location'}
+              <span className="muted small" lang="ms">Sila benarkan {denied.cam && denied.geo ? 'kamera dan lokasi' : denied.cam ? 'kamera' : 'lokasi'}</span></h2>
+            <p className="small">You need {denied.cam && denied.geo ? 'both' : 'this'} to check in. Tap the button, then tap <b>Allow</b>.
+              <span className="muted" lang="ms"> Tekan butang di bawah, kemudian tekan Benarkan.</span></p>
+            <p className="small"><b>Not asked?</b> Your browser is blocking it. Tap the icon next to the web address, open <b>Permissions</b> and allow it.
+              Also check that your browser is allowed to use it in your phone settings. Then tap the button again.
+              <span className="muted" lang="ms"> Tidak ditanya? Benarkan dalam tetapan pelayar dan telefon anda, kemudian tekan butang sekali lagi.</span></p>
+            {/* reload, not a retry in place: Safari and Firefox only ask again on a fresh page */}
+            <button className="btn block punch" autoFocus onClick={() => location.reload()}>Ask again · Minta sekali lagi</button>
+            <button type="button" className="linkbtn" style={{ display: 'block', margin: '10px auto 0' }} onClick={() => setAskAgain(false)}>Not now · Bukan sekarang</button>
           </div>
         </div>
       )}

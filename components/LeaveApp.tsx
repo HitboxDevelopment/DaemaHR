@@ -10,7 +10,7 @@ export const goTab = (k: string) => { location.href = k === 'att' ? '/app' : `/a
 type Balance = LeaveType & { used: number; pending: number; left: number | null };
 type Leave = { id: number; type: string; start_day: string; end_day: string; half: 'am' | 'pm' | null; days: number; reason: string;
   attachment: boolean; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; note: string | null };
-type Data = { balances: Balance[]; leaves: Leave[]; rules: WorkRules; today: string };
+type Data = { balances: Balance[]; years: Record<string, Balance[]>; leaves: Leave[]; rules: WorkRules; today: string };
 
 const STATUS = { pending: ['Waiting for HR', 'warn'], approved: ['Approved', 'in'], rejected: ['Rejected', 'bad'], cancelled: ['Cancelled', ''] };
 const fmtDay = (d: string) => new Date(d + 'T00:00').toLocaleDateString('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -46,7 +46,9 @@ export function LeaveApp({ user }: { user: { name: string; emp_no: string; depar
     .catch(e => setMsg({ text: e.message, ok: false })), []);
   useEffect(() => { load(); }, [load]);
 
-  const t = d?.balances.find(b => b.code === type);
+  const year = d?.years[from.slice(0, 4)] ? from.slice(0, 4) : d?.today.slice(0, 4); // the year the leave starts in, once picked
+  const bal = d?.years[year!];
+  const t = bal?.find(b => b.code === type);
   const days = d && from && to && from <= to ? leaveDays(from, to, from === to && half ? half : null, d.rules) : 0;
   const over = t?.left != null && days > t.left;
 
@@ -70,8 +72,8 @@ export function LeaveApp({ user }: { user: { name: string; emp_no: string; depar
     <Shell who={user.name} sub={user.department || user.emp_no} tabs={EMP_TABS} active="leave" onTab={goTab}>
       <main className="wrap emp grid">
         <div className="card">
-          <h3>Leave left this year</h3>
-          <div className="bal">{d?.balances.map(b => (
+          <h3>Leave left {year === d?.today.slice(0, 4) ? 'this year' : `in ${year}`}</h3>
+          <div className="bal">{bal?.map(b => (
             <div key={b.code} className={b.code === type ? 'on' : ''} onClick={() => setType(b.code)}>
               <b>{b.left == null ? '–' : fmtN(b.left)}</b><span>{b.name}</span>
               <small className="muted">{b.days ? `of ${b.days}` : 'no limit'}{b.pending ? ` · ${fmtN(b.pending)} waiting` : ''}</small>
@@ -100,7 +102,7 @@ export function LeaveApp({ user }: { user: { name: string; emp_no: string; depar
           {from && to && (
             <p className={`small ${over || !days ? 'warn-text' : 'muted'}`} role="status">
               {!days ? 'These are all rest days or holidays, so no leave is needed.'
-                : `${fmtN(days)} working day${days === 1 ? '' : 's'}${over ? `, but you only have ${fmtN(t!.left!)} left` : ''}. Rest days and public holidays are not counted.`}
+                : `${fmtN(days)} working day${days === 1 ? '' : 's'}${over ? `, but you only have ${fmtN(t!.left!)} left in ${year}` : ''}. Rest days and public holidays are not counted.`}
             </p>
           )}
           <div className="field"><label htmlFor="lv-reason">Reason <span className="muted">(optional)</span></label>

@@ -22,12 +22,13 @@ export async function GET(req: Request) {
   const files = rows.flatMap(r => r.attachment ?? []);
   const urls = files.length ? await signedPhotoUrls(files).catch(e => (console.error(e), [])) : [];
   let i = 0;
-  // pending: show each person's balance so HR can see what approving leaves them with
-  const bal = new Map<number, Awaited<ReturnType<typeof balances>>>();
-  if (status === 'pending') for (const id of new Set(rows.map(r => r.user_id as number))) bal.set(id, await balances(id));
+  // pending: show each person's balance, for the year the leave starts in, so HR can see what approving leaves them with
+  const key = (r: typeof rows[number]) => `${r.user_id}|${r.start_day.slice(0, 4)}`;
+  const bal = new Map<string, Awaited<ReturnType<typeof balances>>>();
+  if (status === 'pending') for (const r of rows) if (!bal.has(key(r))) bal.set(key(r), await balances(r.user_id, r.start_day.slice(0, 4)));
   return Response.json(rows.map(r => ({
     ...r, attachment_url: r.attachment ? urls[i++] ?? null : null, attachment: !!r.attachment,
-    balance: bal.get(r.user_id)?.find(b => b.code === r.type) ?? null,
+    balance: bal.get(key(r))?.find(b => b.code === r.type) ?? null,
   })), { headers: { 'Cache-Control': 'no-store' } });
 }
 

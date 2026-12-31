@@ -62,7 +62,7 @@ export function LeavePanel({ onCount }: { onCount?: (n: number) => void }) {
                 <p style={{ margin: '6px 0' }}><span className="pill">{l.type}</span> <b>{fmtN(l.days)} day{l.days === 1 ? '' : 's'}</b> · {when(l)}</p>
                 {l.reason && <p className="small" style={{ margin: '0 0 6px' }}>“{l.reason}”</p>}
                 {l.balance && <p className="muted small" style={{ margin: 0 }}>
-                  {l.balance.name}: {l.balance.days ? `${fmtN(l.balance.used)} of ${l.balance.days} used this year, ${fmtN(l.balance.left!)} left after this and other waiting applications` : 'no yearly limit'}</p>}
+                  {l.balance.name}: {l.balance.days ? `${fmtN(l.balance.used)} of ${l.balance.days} used in ${l.start_day.slice(0, 4)}, ${fmtN(l.balance.left!)} left after this and other waiting applications` : 'no yearly limit'}</p>}
                 <p className="muted small mono" style={{ margin: '4px 0 0' }}>{leaveId(l.id)} · applied {new Date(l.created).toLocaleString('en-MY')}</p>
               </div>
               {l.attachment_url ? <img className="leave-doc" src={l.attachment_url} alt={`Document for ${leaveId(l.id)}`} onClick={() => setZoom(l.attachment_url!)} />

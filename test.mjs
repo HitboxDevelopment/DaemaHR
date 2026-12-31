@@ -266,6 +266,8 @@ try {
   assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(7), half: 'pm' })).r.status, 400, 'half day is one day');
   const myLv = (await call('/api/leave', {}, emp)).body;
   assert.deepStrictEqual(myLv.balances.find(b => b.code === 'AL'), { code: 'AL', name: 'Annual leave', days: 12, default: 12, custom: false, doc: false, used: 0, pending: pend, left: 12 - pend });
+  const nextYear = myLv.years[+kl(0).slice(0, 4) + 1].find(b => b.code === 'AL');
+  assert.strictEqual(nextYear.left, 12 - (3.5 - pend), 'next year has its own entitlement');
   assert.deepStrictEqual([myLv.leaves.length, myLv.leaves.at(-1).attachment], [3, true]);
   assert.strictEqual((await call('/api/leave', {}, emp2)).body.leaves.length, 0, 'staff only see their own leave');
   assert.strictEqual((await call('/api/leave', { method: 'POST', body: JSON.stringify({ cancel: a1.body.id }) }, emp2)).r.status, 409, 'cannot cancel someone else\'s');
@@ -273,7 +275,7 @@ try {
   const queue = (await call('/api/admin/leave', {}, admin)).body;
   assert.deepStrictEqual(queue.map(l => l.type), ['AL', 'MC', 'AL']);
   assert.ok(queue[0].attachment_url, 'HR gets a link to the document');
-  assert.strictEqual(queue[0].balance.left, 12 - pend);
+  assert.strictEqual(queue[0].balance.left, kl(6).slice(0, 4) === kl(2).slice(0, 4) ? 8.5 : 9, 'balance for the year the leave starts in');
   assert.strictEqual((await call('/api/admin/leave', {}, emp)).r.status, 403);
   const alerts = (await call('/api/admin/alerts', {}, admin)).body;
   assert.deepStrictEqual(alerts.find(x => x.key === 'leave'), { key: 'leave', level: 'action', title: '3 leave applications to approve',

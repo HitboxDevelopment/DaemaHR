@@ -8,11 +8,14 @@ export async function GET() {
   const me = await apiUser('employee');
   if (me instanceof Response) return me;
   const sql = await db();
-  const [bal, leaves, rules] = [await balances(me.id),
+  const today = dayOf(Date.now()), y = +today.slice(0, 4);
+  // each year has its own entitlement; an application can start from 30 days back to 400 days ahead
+  const years = Object.fromEntries(await Promise.all([y - 1, y, y + 1, y + 2].map(async n => [n, await balances(me.id, String(n))])));
+  const [leaves, rules] = [
     await sql<LeaveRow[]>`SELECT id, type, start_day, end_day, half, days::float8 days, reason, attachment IS NOT NULL attachment, status, created, decided_at, note
                           FROM hr.leaves WHERE user_id = ${me.id} ORDER BY start_day DESC, id DESC LIMIT 100`,
     await getWorkRules()];
-  return Response.json({ balances: bal, leaves, rules, today: dayOf(Date.now()) }, { headers: { 'Cache-Control': 'no-store' } });
+  return Response.json({ balances: years[y], years, leaves, rules, today }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /** Apply ({type, from, to, half?, reason?, attachment?}) or cancel ({cancel: id}). */

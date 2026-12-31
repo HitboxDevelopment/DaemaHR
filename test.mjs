@@ -248,6 +248,9 @@ try {
 
   // leave: apply, rules, HR decision, report
   const kl = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+  // balances cover this year only, so in late December some of these days count towards next year
+  const thisYear = (n, days) => kl(n).slice(0, 4) === kl(0).slice(0, 4) ? days : 0;
+  const al = thisYear(2, 3), pend = al + thisYear(6, 0.5);
   const apply = (sid, b) => call('/api/leave', { method: 'POST', body: JSON.stringify({ type: 'AL', from: kl(2), to: kl(4), ...b }) }, sid);
   assert.strictEqual((await apply(admin)).r.status, 403, 'admins have no leave');
   assert.strictEqual((await apply(emp, { type: 'XX' })).r.status, 400);
@@ -262,7 +265,7 @@ try {
   assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(6), half: 'pm' })).r.status, 200, 'morning and afternoon halves can both be taken');
   assert.strictEqual((await apply(emp, { type: 'AL', from: kl(6), to: kl(7), half: 'pm' })).r.status, 400, 'half day is one day');
   const myLv = (await call('/api/leave', {}, emp)).body;
-  assert.deepStrictEqual(myLv.balances.find(b => b.code === 'AL'), { code: 'AL', name: 'Annual leave', days: 12, default: 12, custom: false, doc: false, used: 0, pending: 3.5, left: 8.5 });
+  assert.deepStrictEqual(myLv.balances.find(b => b.code === 'AL'), { code: 'AL', name: 'Annual leave', days: 12, default: 12, custom: false, doc: false, used: 0, pending: pend, left: 12 - pend });
   assert.deepStrictEqual([myLv.leaves.length, myLv.leaves.at(-1).attachment], [3, true]);
   assert.strictEqual((await call('/api/leave', {}, emp2)).body.leaves.length, 0, 'staff only see their own leave');
   assert.strictEqual((await call('/api/leave', { method: 'POST', body: JSON.stringify({ cancel: a1.body.id }) }, emp2)).r.status, 409, 'cannot cancel someone else\'s');
@@ -270,7 +273,7 @@ try {
   const queue = (await call('/api/admin/leave', {}, admin)).body;
   assert.deepStrictEqual(queue.map(l => l.type), ['AL', 'MC', 'AL']);
   assert.ok(queue[0].attachment_url, 'HR gets a link to the document');
-  assert.strictEqual(queue[0].balance.left, 8.5);
+  assert.strictEqual(queue[0].balance.left, 12 - pend);
   assert.strictEqual((await call('/api/admin/leave', {}, emp)).r.status, 403);
   const alerts = (await call('/api/admin/alerts', {}, admin)).body;
   assert.deepStrictEqual(alerts.find(x => x.key === 'leave'), { key: 'leave', level: 'action', title: '3 leave applications to approve',
@@ -284,7 +287,7 @@ try {
   assert.strictEqual((await call('/api/leave', { method: 'POST', body: JSON.stringify({ cancel: queue[2].id }) }, emp)).r.status, 200);
   const after = (await call('/api/leave', {}, emp)).body;
   assert.deepStrictEqual(after.leaves.map(l => [l.status, l.note]), [['cancelled', null], ['rejected', 'Need the MC'], ['approved', null]]);
-  assert.deepStrictEqual(after.balances.find(b => b.code === 'AL').left, 9);
+  assert.deepStrictEqual(after.balances.find(b => b.code === 'AL').left, 12 - al);
   const txl = (await call(`/api/admin/transactions?from=${kl(1)}&to=${kl(5)}&emp=${queue[0].user_id}`, {}, admin)).body.groups[0];
   assert.deepStrictEqual(txl.rows.map(r => r.remark), ['AL', 'AL', 'AL'], 'approved future leave appears; other days are not yet absent');
   assert.strictEqual(txl.total.leave, 3);
@@ -483,7 +486,7 @@ try {
   const q1 = (await call(`/api/admin/employees/${fs.id}`, {}, admin2)).body.leave;
   assert.deepStrictEqual(q1.filter(b => b.custom).map(b => [b.code, b.days, b.default]), [['AL', 3, 12]], 'same-as-default and blank are not overrides');
   assert.strictEqual((await call('/api/leave', {}, emp2)).body.balances.find(b => b.code === 'AL').days, 3, 'employee sees their own entitlement');
-  const mon = (() => { const d = new Date(Date.now() - 60 * 864e5); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d; })();
+  const mon = (() => { const d = new Date(Date.now() + (new Date().getMonth() < 3 ? 30 : -60) * 864e5); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d; })();
   const dayN = n => new Date(mon.getTime() + n * 864e5).toISOString().slice(0, 10);
   const logLv = (extra, force) => call('/api/admin/leave', { method: 'POST', body: JSON.stringify({ log: { user_id: fs.id, type: 'AL', from: dayN(0), to: dayN(4), reason: 'paper form', ...extra }, force }) }, admin2);
   const used = (await call(`/api/admin/employees/${fs.id}`, {}, admin2)).body.leave.find(b => b.code === 'AL');
